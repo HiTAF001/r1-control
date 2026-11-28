@@ -1,104 +1,100 @@
 # R1 Control
 
-**Attack Shark R1** kablosuz fare için açık kaynak, modern yapılandırma aracı. Windows ve Linux'ta çalışan tek bir Rust programı; sürücü, kurulum ya da arka plan servisi gerektirmez.
+An open-source, modern configuration app for the **Attack Shark R1** wireless mouse. One small Rust program for Windows and Linux — no driver, no background service, no account.
 
-> An open-source, modern configurator for the **Attack Shark R1** wireless mouse (Windows + Linux, written in Rust). English summary below.
+> 🇹🇷 Türkçe: [README.tr.md](README.tr.md)
 
-## Özellikler
+## Features
 
 | | |
 |---|---|
-| 🎯 **DPI** | 1–8 kademe, 50–18000 DPI; değer kutuya yazılır (sürükleme yok), ±50 düğmeleri, aktif kademe seçimi |
+| 🎯 **DPI** | 1–8 stages, 50–18000 DPI; type the value into the box (no dragging), ±50 buttons, pick the active stage |
 | ⏱ **Polling rate** | 125 / 250 / 500 / 1000 Hz |
-| 🧭 **Sensör** | Ripple control, angle snap |
-| 🖱 **Tuşlar** | 6 tuşa işlev atama, numaralı fare fotoğrafı, siyah / kırmızı / beyaz renk seçimi (sol tık kırmızı uyarıyla kilitli) |
-| 🔋 **Pil** | Yüzde olarak, canlı |
-| 💤 **Güç** | Uyku süresi (2 dk – 127,5 dk), "uyku modunu kapat", tuş tepki süresi (debounce) |
-| 🛡 **Güvenli yazma** | Her yazma bayt bayt doğrulanmış formatta gönderilir, fareden onay (ACK) beklenir, gelmezse tekrar denenir. Fare geçersiz değerleri kendisi reddeder. |
-| 🌍 **17 dil** | Sistem diline göre kendini ayarlar: English, Türkçe, Deutsch, Français, Español, Português, Italiano, Polski, Suomi, Русский, Українська, Tiếng Việt, Bahasa Indonesia, 日本語, 한국어, 简体中文, العربية. Hakkında sayfasından elle de seçilebilir. |
-| 🐧 **Linux** | X11 ve Wayland |
-| 💾 **Yedek** | `r1ctl backup` / `r1ctl restore` ile ayarlarını dosyaya al, geri yükle |
+| 🧭 **Sensor** | Ripple control, angle snap |
+| 🖱 **Buttons** | Remap 6 buttons on a numbered photo of the mouse; black / red / white colour choice (left click is locked behind a red warning) |
+| 🔋 **Battery** | Live percentage |
+| 💤 **Power** | Sleep timer (2 – 127.5 min), "disable sleep mode", button response time (debounce) |
+| 🛡 **Safe writes** | Every write uses a byte-for-byte verified format, waits for the mouse's acknowledgement (ACK) and is retried if lost over the air. The mouse itself rejects invalid values. |
+| 🌍 **17 languages** | Follows the system language: English, Türkçe, Deutsch, Français, Español, Português, Italiano, Polski, Suomi, Русский, Українська, Tiếng Việt, Bahasa Indonesia, 日本語, 한국어, 简体中文, العربية. Can also be picked by hand on the About page. |
+| 🐧 **Linux** | X11 and Wayland |
+| 💾 **Backup** | `r1ctl backup` / `r1ctl restore` save your settings to a file and bring them back |
 
-Değişiklikler anında fareye yazılır ve farenin kendi hafızasında saklanır; programı kapatsanız da ayarlar kalır.
+Changes are written to the mouse immediately and stored in the mouse's own memory, so they stay even when the app is closed.
 
-## Kurulum
+## Install
 
 ### Windows
-[Releases](../../releases) sayfasından **`R1Control-Setup.exe`** dosyasını indirip çalıştırın ve **Kur**'a basın.
+Download **`R1Control-Setup.exe`** from the [Releases](../../releases) page, run it and click **Install**.
 
-- Yönetici izni gerekmez; uygulama `%LOCALAPPDATA%\Programs\R1 Control` klasörüne kurulur.
-- Başlat menüsüne (isteğe bağlı masaüstüne) kısayol eklenir.
-- Windows'un *Ayarlar → Uygulamalar* listesinden kaldırılabilir.
-- Kurulum istemeyenler için tek dosyalık `r1ctl-windows-x64-portable.exe` de var.
+- No administrator rights needed; the app goes to `%LOCALAPPDATA%\Programs\R1 Control`.
+- A Start menu shortcut (and optionally a desktop shortcut) is added.
+- Uninstall from Windows *Settings → Apps* like any other app.
+- Prefer no installer? There is also a single-file `r1ctl-windows-x64-portable.exe`.
 
-> İmzasız bir program olduğu için Windows SmartScreen "bilinmeyen yayımcı" uyarısı verebilir: *Ek bilgi → Yine de çalıştır*.
+> The program is not code-signed, so Windows SmartScreen may show an "unknown publisher" warning: *More info → Run anyway*.
 >
-> Orijinal Attack Shark yazılımı açıkken ikisini aynı anda kullanmayın.
+> Don't run the official Attack Shark software at the same time.
 
 ### Linux
 ```bash
 tar xzf r1ctl-linux-x64.tar.gz && cd r1ctl-linux-x64
 sudo cp 70-attack-shark-r1.rules /etc/udev/rules.d/
-sudo udevadm control --reload && sudo udevadm trigger   # sonra alıcıyı çıkarıp takın
+sudo udevadm control --reload && sudo udevadm trigger   # then unplug and replug the receiver
 ./r1ctl
 ```
-udev kuralı, normal kullanıcının alıcıya (`/dev/hidraw*`) erişebilmesi içindir.
+The udev rule lets a normal user access the receiver (`/dev/hidraw*`). Needs glibc 2.35 or newer (Ubuntu 22.04+, Debian 12+, Fedora 36+ …).
 
-### Kaynaktan derleme
+### Build from source
 ```bash
-cargo build --release                    # uygulama (Linux için önce: libxkbcommon-dev libxcb-*-dev libgl1-mesa-dev)
-cargo build --release -p r1ctl-setup     # Windows kurulum dosyası (uygulamayı içine gömer)
+cargo build --release                    # the app (on Linux first install: libxkbcommon-dev libxcb-*-dev libgl1-mesa-dev)
+cargo build --release -p r1ctl-setup     # Windows installer (embeds the app)
 ```
 
-## Logo ve fare fotoğrafı
+## Logo and mouse photo
 
-Attack Shark logosu ve R1 fotoğrafı üreticiye aittir, bu depoda **bulunmaz**. Uygulama bunları çalışırken şu sırayla arar:
+The Attack Shark logo and the R1 photo belong to the manufacturer and are **not** part of this repository. At runtime the app looks for them in this order:
 
-1. `R1CTL_ASSETS` ortam değişkenindeki klasör
-2. programın yanındaki `assets/` klasörü
-3. kullanıcı klasörü (`%APPDATA%\r1ctl\assets`, `~/.local/share/r1ctl/assets`)
-4. kurulu resmi **Attack Shark Software** (`C:\Program Files (x86)\Attack Shark Software`)
+1. the folder in the `R1CTL_ASSETS` environment variable
+2. an `assets/` folder next to the program
+3. the user folder (`%APPDATA%\r1ctl\assets`, `~/.local/share/r1ctl/assets`)
+4. an installed copy of the official **Attack Shark Software** (`C:\Program Files (x86)\Attack Shark Software`)
 
-Resmi yazılım Windows'ta kuruluysa hiçbir şey yapmanız gerekmez. Linux'ta veya başka bir bilgisayarda, resmi yazılımın klasörünü bir kez gösterin:
-
-```
-r1ctl import-assets "/yol/Attack Shark Software"
-```
-
-Görseller bulunamazsa arayüz çizilmiş simgelerle çalışmaya devam eder. Logo, uygulamanın renklerine uyması için maviye çevrilerek gösterilir. Fotoğraf beyaz R1'dir; siyah ve kırmızı sürümler uygulama içinde renklendirilerek üretilir.
-
-## Komut satırı
+If the official software is installed on Windows, nothing needs to be done. On Linux, on another computer, or before uninstalling the official software, point the app at its folder once:
 
 ```
-r1ctl                  arayüz
-r1ctl info             mevcut ayarları yazdır
-r1ctl backup  [dosya]  ayarları yedekle
-r1ctl restore [dosya]  yedeği geri yükle (yazdıktan sonra geri okuyup doğrular)
-r1ctl monitor [sn]     alıcıdan gelen durum paketlerini izle
-r1ctl selftest         geri alınabilir yazma testleri (her değişikliği geri alır)
-r1ctl import-assets <klasör>  logo ve fare fotoğrafını resmi yazılımdan kopyala
+r1ctl import-assets "/path/to/Attack Shark Software"
 ```
 
-## Nasıl yapıldı
+Without the images the interface still works with drawn icons. The logo is recoloured blue to match the app; the photo is the white R1, and the black and red versions are tinted inside the app.
 
-Üreticinin yazılımı ile fare arasındaki trafik, araya konan bir `hid.dll` ile kaydedildi (`tools/hid_proxy`). Her ayar tek tek değiştirilip paketler eşleştirildi (`tools/capture`). Çıkan protokol [docs/PROTOKOL.md](docs/PROTOKOL.md) dosyasında. `src/protocol.rs` testleri, yakalanan 33 paketin tamamını bayt bayt aynen üretiyor.
+## Command line
 
-## Bilinen sınırlar
+```
+r1ctl                  graphical interface
+r1ctl info             print the current settings
+r1ctl backup  [file]   back up the settings
+r1ctl restore [file]   restore a backup (reads it back afterwards to verify)
+r1ctl monitor [sec]    watch the status packets from the receiver
+r1ctl selftest         reversible write tests (every change is undone)
+r1ctl import-assets <dir>  copy the logo and mouse photo from the official software
+```
 
-- **Pil yüzdesi:** Fare pili 0–10 arası bir seviye olarak bildiriyor, uygulama bunu %10'luk adımlarla gösteriyor.
-- **Uyku:** Firmware uykunun tamamen kapatılmasına izin vermiyor (0 değerini reddediyor). "Uyku modunu kapat" seçeneği süreyi izin verilen en yüksek değere (127,5 dk) çeker.
-- **Derin uyku:** Değeri okunuyor ama kodlaması tam çözülemediği için yazılmıyor; mevcut ayar korunuyor.
-- **Makro ve diğer modlar:** Makro, BLE ve kablolu mod henüz desteklenmiyor.
-- Yalnızca R1 + 2.4 GHz alıcı (`1D57:FA60`) ile test edildi.
-- **Arapça:** Harfler doğru birleşiyor ve sağdan sola okunuyor, ama sayfa düzeni soldan sağa kalıyor (egui tam RTL desteklemiyor).
-- **Çince / Japonca / Korece:** Sistemdeki yazı tipi kullanılıyor (Windows'ta hazır; Linux'ta `fonts-noto-cjk` gerekir). Yazı tipi yoksa o dil listede pasif görünür.
+## How it was made
 
-## English
+The traffic between the manufacturer's software and the mouse was recorded with a proxy `hid.dll` (`tools/hid_proxy`). Each setting was changed one at a time and the packets were matched up (`tools/capture`). The resulting protocol is described in [docs/PROTOKOL.md](docs/PROTOKOL.md) (Turkish). The tests in `src/protocol.rs` reproduce all 33 captured packets byte for byte.
 
-R1 Control talks to the 2.4 GHz receiver (`VID 1D57 / PID FA60`) via HID feature reports on interface 2. The interface follows the system language (17 languages, switchable on the About page) and runs on X11 and Wayland. It supports DPI stages, polling rate, ripple control, angle snap, button remapping, battery level, sleep timer and debounce. Every write is checked with the mouse's ACK and retried when it is lost over the air. The protocol is documented (in Turkish) in `docs/PROTOKOL.md`. On Linux, install the udev rule in `packaging/linux`. The Attack Shark logo and product photo are not part of this repository; they are read at runtime from an installed copy of the official software (or imported once with `r1ctl import-assets <dir>`).
+## Known limits
+
+- **Battery percentage:** the mouse reports its battery as a level from 0 to 10, so the app shows it in 10 % steps.
+- **Sleep:** the firmware does not allow turning sleep off completely (it rejects 0). "Disable sleep mode" sets the longest allowed time (127.5 min) and keeps the mouse awake while the app is open.
+- **Deep sleep:** the value is read but not written, because its encoding is not fully understood; the current setting is kept.
+- **Macros and other modes:** macros, Bluetooth and wired mode are not supported yet.
+- Tested only with the R1 and its 2.4 GHz receiver (`1D57:FA60`).
+- **Arabic:** letters are joined correctly and read right to left, but the page layout stays left to right (egui has no full RTL support).
+- **Chinese / Japanese / Korean:** the system font is used (built into Windows; on Linux install `fonts-noto-cjk`). Without the font that language is greyed out in the list.
 
 *This project is not affiliated with or endorsed by Attack Shark. All trademarks belong to their owners.*
 
-## Lisans
+## License
 
 MIT
