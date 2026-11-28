@@ -4,6 +4,14 @@ An open-source, modern configuration app for the **Attack Shark R1** wireless mo
 
 > 🇹🇷 Türkçe: [README.tr.md](README.tr.md)
 
+<p align="center">
+  <img src="docs/screenshots/performance.png" width="32%" alt="DPI stages and polling rate">
+  <img src="docs/screenshots/buttons.png" width="32%" alt="Button remapping">
+  <img src="docs/screenshots/power.png" width="32%" alt="Battery, sleep and debounce">
+</p>
+
+**[⬇ Download for Windows / Linux](https://github.com/HiTAF001/r1-control/releases/latest)** · ~85 MB RAM · 4 MB, single file · 17 languages
+
 ## Features
 
 | | |

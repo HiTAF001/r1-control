@@ -4,6 +4,14 @@
 
 > 🇬🇧 English: [README.md](README.md)
 
+<p align="center">
+  <img src="docs/screenshots/performance.png" width="32%" alt="DPI stages and polling rate">
+  <img src="docs/screenshots/buttons.png" width="32%" alt="Button remapping">
+  <img src="docs/screenshots/power.png" width="32%" alt="Battery, sleep and debounce">
+</p>
+
+**[⬇ Windows / Linux için indir](https://github.com/HiTAF001/r1-control/releases/latest)** · ~85 MB RAM · 4 MB, tek dosya · 17 dil
+
 ## Özellikler
 
 | | |
