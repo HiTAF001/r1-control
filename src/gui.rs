@@ -25,7 +25,7 @@ const BAD: Color32 = Color32::from_rgb(0xff, 0x4d, 0x5e);
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page { Performance, Buttons, Power, About }
 
-enum Conn { Searching, Online, Offline(String), Bluetooth }
+enum Conn { Searching, Online, Offline(String), Bluetooth, Other(u8) }
 
 struct Toast { text: String, ok: bool, at: Instant }
 
@@ -200,7 +200,7 @@ impl App {
         while let Ok(ev) = self.rx.try_recv() {
             match ev {
                 // a reconnect attempt must not hide "Bluetooth mode" (the worker keeps retrying the receiver)
-                Event::Connecting => if self.snap.is_none() && !matches!(self.conn, Conn::Bluetooth) { self.conn = Conn::Searching },
+                Event::Connecting => if self.snap.is_none() && !matches!(self.conn, Conn::Bluetooth | Conn::Other(_)) { self.conn = Conn::Searching },
                 Event::Loaded(s) => {
                     self.battery = Some(s.battery_raw);
                     self.link = s.link;
@@ -212,6 +212,11 @@ impl App {
                 Event::Status(a, b) => { self.link = a; self.battery = Some(b) }
                 Event::Written(l) => self.toast(f(i18n::t().applied, &[&l]), true),
                 Event::Error(e) => self.toast(i18n::err(&e), false),
+                Event::OtherModel(code, wired) => {
+                    self.snap = None;
+                    self.wired = wired;
+                    self.conn = Conn::Other(code);
+                }
                 Event::Bluetooth => {
                     self.snap = None;
                     self.battery = None;
@@ -253,7 +258,8 @@ impl eframe::App for App {
                             Page::About => self.page_about(ui),
                         },
                         _ if self.page == Page::About => self.page_about(ui),
-                        (Conn::Bluetooth, _) => notice_state(ui, i18n::t().bt_title, i18n::t().bt_hint),
+                        (Conn::Bluetooth, _) => notice_state(ui, i18n::t().bt_title, i18n::t().bt_hint, true),
+                        (Conn::Other(c), _) => notice_state(ui, &f(i18n::t().other_title, &[&format!("{c:02X}")]), i18n::t().other_hint, false),
                         (Conn::Offline(e), _) => empty_state(ui, i18n::t().nf_title, &format!("{}\n{}", i18n::err(e), i18n::t().nf_hint)),
                         _ => empty_state(ui, i18n::t().srch_title, i18n::t().srch_sub),
                     }
@@ -308,6 +314,7 @@ impl App {
                 Conn::Searching => (WARN, l.conn_searching),
                 Conn::Offline(_) => (BAD, l.conn_offline),
                 Conn::Bluetooth => (ACCENT, l.conn_bt),
+                Conn::Other(_) => (WARN, if self.wired { l.conn_wired } else { l.conn_online }),
             };
             ui.horizontal(|ui| {
                 let (r, p) = ui.allocate_painter(Vec2::splat(10.0), Sense::hover());
@@ -932,15 +939,21 @@ fn slot_name(n: usize) -> String {
     format!("{} · {}", n + 1, d(name))
 }
 
-/// Static message (no spinner) under a drawn Bluetooth symbol.
-fn notice_state(ui: &mut egui::Ui, title: &str, sub: &str) {
+/// Static message (no spinner) under a drawn symbol: Bluetooth rune, or an "i" in a circle.
+fn notice_state(ui: &mut egui::Ui, title: &str, sub: &str, bluetooth: bool) {
     ui.add_space(80.0);
     ui.vertical_centered(|ui| {
         let (r, p) = ui.allocate_painter(Vec2::new(40.0, 48.0), Sense::hover());
         let c = r.rect.center();
-        let pts: Vec<egui::Pos2> = [(-10.0, -10.0), (10.0, 10.0), (0.0, 20.0), (0.0, -20.0), (10.0, -10.0), (-10.0, 10.0)]
-            .iter().map(|&(x, y)| c + Vec2::new(x, y)).collect();
-        p.add(egui::Shape::line(pts, Stroke::new(3.0_f32, ACCENT)));
+        if bluetooth {
+            let pts: Vec<egui::Pos2> = [(-10.0, -10.0), (10.0, 10.0), (0.0, 20.0), (0.0, -20.0), (10.0, -10.0), (-10.0, 10.0)]
+                .iter().map(|&(x, y)| c + Vec2::new(x, y)).collect();
+            p.add(egui::Shape::line(pts, Stroke::new(3.0_f32, ACCENT)));
+        } else {
+            p.circle_stroke(c, 20.0, Stroke::new(3.0_f32, WARN));
+            p.circle_filled(c + Vec2::new(0.0, -9.0), 2.5, WARN);
+            p.line_segment([c + Vec2::new(0.0, -2.0), c + Vec2::new(0.0, 11.0)], Stroke::new(3.0_f32, WARN));
+        }
         ui.add_space(10.0);
         ui.label(RichText::new(d(title)).size(20.0).strong().color(TEXT));
         ui.add_space(4.0);

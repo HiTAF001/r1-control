@@ -89,6 +89,7 @@ r1ctl import-assets <klasör>  logo ve fare fotoğrafını resmi yazılımdan ko
 - **Pil yüzdesi:** Fare pili 0–10 arası bir seviye olarak bildiriyor, uygulama bunu %10'luk adımlarla gösteriyor.
 - **Uyku:** Firmware uykunun tamamen kapatılmasına izin vermiyor (0 değerini reddediyor). "Uyku modunu kapat" seçeneği süreyi izin verilen en yüksek değere (127,5 dk) çeker.
 - **Derin uyku:** Değeri okunuyor ama kodlaması tam çözülemediği için yazılmıyor; mevcut ayar korunuyor.
+- **Diğer Attack Shark fareleri:** Üretici 18 fare için aynı programı dağıtıyor (R1, X8, X11, X11SE, X1, X3 MAX, V3, V3 PRO, V6, G3, G3 PRO ve diğerleri) ve hepsi aynı alıcıyı kullanıyor. R1 Control bu 18 modeli durum paketlerindeki model kodundan tanır, pil, şarj ve bağlantı modunu gösterir. R1 dışındaki bir modele, o model doğrulanana kadar hiçbir şey göndermez. Elinizde böyle bir fare varsa lütfen bir issue açın. Ayrıntılar [docs/PROTOKOL.md](docs/PROTOKOL.md) dosyasında.
 - **Makro:** henüz desteklenmiyor.
 - **Bluetooth:** Fare Bluetooth üzerinden ayar kabul etmiyor. Uygulama Bluetooth modunu algılar ve 2.4 GHz'e geçmenizi ya da kabloyu takmanızı ister.
 - **USB kablo:** Tüm ayarlar kablo üzerinden de çalışır (`1D57:FA61`).

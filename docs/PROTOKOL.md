@@ -20,6 +20,34 @@ Kaynaklar:
 
 Yazma: `SetFeature` (64 bayt). Okuma: `GetFeature`.
 
+## Model ailesi 🔬
+
+Attack Shark'ın sitesindeki R1, X8, X11, X11SE, X1, X3 MAX, V3, V3 PRO, V6, G3 ve G3 PRO paketlerinin içindeki kurulum dosyası **bayt bayt aynı** (CRC `84ad5f99`). Program 18 fare profili taşıyor (`res/MS/MS_1..18`) ve hepsi aynı `FA60` alıcısını kullanıyor.
+Model, her durum paketinin **ikinci baytından** ayırt ediliyor: `03 <model> 40 a b`. R1 = `10`. Üreticinin programı bu baytı ilk pakette okuyup profili seçiyor (`AttackShark.exe` 0x413918). Kablodayken her modelin kendi PID'i, Bluetooth'ta ise `VID 045E` + kendi PID'i var.
+
+| Profil | Model kodu | Kablo PID | BT PID (045E) |
+|---|---|---|---|
+| MS_1 | `85` | `2055` | `0085` |
+| MS_2 | `4D` | `201B` | `004D` |
+| MS_3 | `10` | `FA61` | `0040` | **R1** ✅
+| MS_4 | `55` | `FA55` | `0055` |
+| MS_5 | `4E` | `201C` | `004E` |
+| MS_6 | `B1` | `2111` | `00B1` |
+| MS_7 | `BE` | `211D` | `00BE` |
+| MS_8 | `01` | `211F` | `0001` |
+| MS_9 | `03` | `2121` | `0003` |
+| MS_10 | `07` | `2125` | `0007` |
+| MS_11 | `02` | `2120` | `0002` |
+| MS_12 | `06` | `2124` | `0006` |
+| MS_13 | `08` | `2126` | `0008` |
+| MS_14 | `04` | `2122` | `0004` |
+| MS_15 | `0E` | `212C` | `000E` |
+| MS_16 | `E5` | `2155` | `00E5` |
+| MS_17 | `24` | `2224` | `0224` |
+| MS_18 | `EA` | `215A` | `00EA` |
+
+Durum paketi işleyicileri 18 modelde aynı şablonun kopyası (`0x40` kalp atışı, `0x50` onay), yani pil, şarj ve bağlantı bilgisi tüm modellerde aynı biçimde. Ayar paketleri modele göre farklı olabilir (tuş sayısı, DPI üst sınırı). Bu yüzden `r1ctl` yalnızca R1'e (`10`) yazıyor ve onu okuyor. Diğer modelleri tanıyıp sadece dinliyor, onlara hiçbir şey göndermiyor. Hangi profilin hangi ürün olduğu henüz eşleştirilmedi.
+
 ## Blok okuma
 
 ```
@@ -122,5 +150,5 @@ Doğrulanan kodlar: `06` ileri, `0e` DPI +, `1b` ses + ✅. `02`–`06` HID tuş
 
 - Makro (`07`/`09`?)
 - Bluetooth üzerinden ayar (fare BLE'de ayar kanalı sunmuyor)
-- 🔬 Kabloda okunan güç bloğu kablosuzdakinden farklı (uyku `3d`, tepki `01`; kablosuzda `3c`/`02`). Nedeni bilinmiyor; kablo üzerinden güç yazması denenmedi.
+- 🔬 Güç bloğu sabahki yedekte uyku `3c`, tepki `02` iken, sonradan **her iki yolda da** (alıcı ve kablo) uyku `3d`, tepki `01` okundu. Sağlama baytı aynı kaldı. Bu kablo/alıcı farkı değil, değerin kendisi değişmiş. Nedeni bilinmiyor.
 - DPI LED rengini değiştirme (R1 arayüzünde böyle bir seçenek yok)
