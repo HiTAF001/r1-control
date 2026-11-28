@@ -5,7 +5,10 @@
 //! the tests at the bottom reproduce those packets exactly.
 
 pub const VID: u16 = 0x1D57;
+/// 2.4 GHz receivers
 pub const PIDS: [u16; 2] = [0xFA60, 0xFA65];
+/// The mouse itself on a USB cable (wired mode). Same report layout as the receiver.
+pub const PID_WIRED: u16 = 0xFA61;
 /// Config channel: interface 2, usage page 0x000B (Windows: collection 04)
 pub const CONFIG_USAGE_PAGE: u16 = 0x000B;
 /// Status/ACK channel: interface 2, usage page 0x000A (Windows: collection 03)
@@ -29,7 +32,7 @@ fn sum8(b: &[u8]) -> u8 {
     b.iter().fold(0u8, |a, &x| a.wrapping_add(x))
 }
 
-fn report(bytes: &[u8]) -> [u8; REPORT_LEN] {
+pub fn report(bytes: &[u8]) -> [u8; REPORT_LEN] {
     let mut r = [0u8; REPORT_LEN];
     r[..bytes.len()].copy_from_slice(bytes);
     r

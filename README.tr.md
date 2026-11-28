@@ -12,7 +12,8 @@
 | ⏱ **Polling rate** | 125 / 250 / 500 / 1000 Hz |
 | 🧭 **Sensör** | Ripple control, angle snap |
 | 🖱 **Tuşlar** | 6 tuşa işlev atama, numaralı fare fotoğrafı, siyah / kırmızı / beyaz renk seçimi (sol tık kırmızı uyarıyla kilitli) |
-| 🔋 **Pil** | Yüzde olarak, canlı |
+| 🔋 **Pil** | Yüzde olarak, canlı; şarj olurken ⚡ işareti |
+| 🔌 **Bağlantı modu** | Farenin 2.4 GHz alıcıda mı, USB kabloda mı, Bluetooth'ta mı olduğunu gösterir; kablo takılıp çıkarılınca kendiliğinden geçer |
 | 💤 **Güç** | Uyku süresi (2 dk – 127,5 dk), "uyku modunu kapat", tuş tepki süresi (debounce) |
 | 🛡 **Güvenli yazma** | Her yazma bayt bayt doğrulanmış formatta gönderilir, fareden onay (ACK) beklenir, gelmezse tekrar denenir. Fare geçersiz değerleri kendisi reddeder. |
 | 🌍 **17 dil** | Sistem diline göre kendini ayarlar: English, Türkçe, Deutsch, Français, Español, Português, Italiano, Polski, Suomi, Русский, Українська, Tiếng Việt, Bahasa Indonesia, 日本語, 한국어, 简体中文, العربية. Hakkında sayfasından elle de seçilebilir. |
@@ -88,8 +89,10 @@ r1ctl import-assets <klasör>  logo ve fare fotoğrafını resmi yazılımdan ko
 - **Pil yüzdesi:** Fare pili 0–10 arası bir seviye olarak bildiriyor, uygulama bunu %10'luk adımlarla gösteriyor.
 - **Uyku:** Firmware uykunun tamamen kapatılmasına izin vermiyor (0 değerini reddediyor). "Uyku modunu kapat" seçeneği süreyi izin verilen en yüksek değere (127,5 dk) çeker.
 - **Derin uyku:** Değeri okunuyor ama kodlaması tam çözülemediği için yazılmıyor; mevcut ayar korunuyor.
-- **Makro ve diğer modlar:** Makro, BLE ve kablolu mod henüz desteklenmiyor.
-- Yalnızca R1 + 2.4 GHz alıcı (`1D57:FA60`) ile test edildi.
+- **Makro:** henüz desteklenmiyor.
+- **Bluetooth:** Fare Bluetooth üzerinden ayar kabul etmiyor. Uygulama Bluetooth modunu algılar ve 2.4 GHz'e geçmenizi ya da kabloyu takmanızı ister.
+- **USB kablo:** Tüm ayarlar kablo üzerinden de çalışır (`1D57:FA61`).
+- Yalnızca R1, 2.4 GHz alıcısı (`1D57:FA60`) ve kablo ile test edildi.
 - **Arapça:** Harfler doğru birleşiyor ve sağdan sola okunuyor, ama sayfa düzeni soldan sağa kalıyor (egui tam RTL desteklemiyor).
 - **Çince / Japonca / Korece:** Sistemdeki yazı tipi kullanılıyor (Windows'ta hazır; Linux'ta `fonts-noto-cjk` gerekir). Yazı tipi yoksa o dil listede pasif görünür.
 

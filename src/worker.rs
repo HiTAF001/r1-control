@@ -21,15 +21,22 @@ pub struct Snapshot {
     pub keys: KeyBlock,
     pub polling: Option<PollingRate>,
     pub battery_raw: u8,
+    /// first heartbeat byte from the 0b block (bit 1 = charging)
+    pub link: u8,
+    /// mouse is on the USB cable (wired mode)
+    pub wired: bool,
 }
 
 pub enum Event {
     Connecting,
     Loaded(Snapshot),
-    Battery(u8),
+    /// heartbeat: (link flags, battery level)
+    Status(u8, u8),
     Written(String),
     Error(String),
     Disconnected(String),
+    /// mouse switched to Bluetooth: no settings channel
+    Bluetooth,
 }
 
 pub fn spawn(ctx: eframe::egui::Context, rx: Receiver<Cmd>, tx: Sender<Event>) {
@@ -44,7 +51,7 @@ pub fn spawn(ctx: eframe::egui::Context, rx: Receiver<Cmd>, tx: Sender<Event>) {
             let dev = match R1::open() {
                 Ok(d) => d,
                 Err(e) => {
-                    send(Event::Disconnected(e));
+                    send(if R1::bluetooth_active() { Event::Bluetooth } else { Event::Disconnected(e) });
                     // Wait while still processing commands
                     let t = Instant::now();
                     while t.elapsed() < Duration::from_secs(2) {
@@ -61,14 +68,20 @@ pub fn spawn(ctx: eframe::egui::Context, rx: Receiver<Cmd>, tx: Sender<Event>) {
             match load(&dev) {
                 Ok(s) => send(Event::Loaded(s)),
                 Err(e) => {
-                    send(Event::Disconnected(e));
+                    send(if R1::bluetooth_active() { Event::Bluetooth } else { Event::Disconnected(e) });
                     std::thread::sleep(Duration::from_secs(2));
                     continue;
                 }
             }
             let mut last_ping = Instant::now();
             let mut last_status = Instant::now();
+            let mut last_cable_check = Instant::now();
             loop {
+                // cable plugged in or pulled out: reconnect to the other path (receiver <-> mouse)
+                if last_cable_check.elapsed() > Duration::from_secs(2) {
+                    last_cable_check = Instant::now();
+                    if R1::cable_present() != dev.wired() { break }
+                }
                 match rx.recv_timeout(Duration::from_millis(50)) {
                     Ok(Cmd::Write(pkt, label)) => match dev.write(&pkt) {
                         Ok(()) => send(Event::Written(label)),
@@ -83,9 +96,9 @@ pub fn spawn(ctx: eframe::egui::Context, rx: Receiver<Cmd>, tx: Sender<Event>) {
                     Err(RecvTimeoutError::Timeout) => {}
                 }
                 match dev.poll_status(150) {
-                    Ok(Some(Status::Heartbeat(_, b))) => {
+                    Ok(Some(Status::Heartbeat(a, b))) => {
                         last_status = Instant::now();
-                        send(Event::Battery(b));
+                        send(Event::Status(a, b));
                     }
                     Ok(Some(_)) => last_status = Instant::now(),
                     Ok(None) => {}
@@ -100,6 +113,10 @@ pub fn spawn(ctx: eframe::egui::Context, rx: Receiver<Cmd>, tx: Sender<Event>) {
                 }
                 // If the receiver is unplugged, reads fail; if no status arrives for 10 s, re-enumerate
                 if last_status.elapsed() > Duration::from_secs(10) {
+                    if R1::bluetooth_active() {
+                        send(Event::Bluetooth);
+                        break;
+                    }
                     if R1::open().is_err() {
                         send(Event::Disconnected("alıcı çıkarıldı".into()));
                         break;
@@ -122,5 +139,7 @@ fn load(dev: &R1) -> Result<Snapshot, String> {
         keys: cfg.keys.ok_or("tuş ayarları okunamadı")?,
         polling,
         battery_raw: info.b,
+        link: info.a,
+        wired: dev.wired(),
     })
 }

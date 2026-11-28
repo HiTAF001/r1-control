@@ -12,7 +12,8 @@ An open-source, modern configuration app for the **Attack Shark R1** wireless mo
 | ⏱ **Polling rate** | 125 / 250 / 500 / 1000 Hz |
 | 🧭 **Sensor** | Ripple control, angle snap |
 | 🖱 **Buttons** | Remap 6 buttons on a numbered photo of the mouse; black / red / white colour choice (left click is locked behind a red warning) |
-| 🔋 **Battery** | Live percentage |
+| 🔋 **Battery** | Live percentage, with a ⚡ mark while charging |
+| 🔌 **Connection mode** | Shows whether the mouse is on the 2.4 GHz receiver, the USB cable or Bluetooth, and switches over by itself when you plug or unplug the cable |
 | 💤 **Power** | Sleep timer (2 – 127.5 min), "disable sleep mode", button response time (debounce) |
 | 🛡 **Safe writes** | Every write uses a byte-for-byte verified format, waits for the mouse's acknowledgement (ACK) and is retried if lost over the air. The mouse itself rejects invalid values. |
 | 🌍 **17 languages** | Follows the system language: English, Türkçe, Deutsch, Français, Español, Português, Italiano, Polski, Suomi, Русский, Українська, Tiếng Việt, Bahasa Indonesia, 日本語, 한국어, 简体中文, العربية. Can also be picked by hand on the About page. |
@@ -88,8 +89,10 @@ The traffic between the manufacturer's software and the mouse was recorded with 
 - **Battery percentage:** the mouse reports its battery as a level from 0 to 10, so the app shows it in 10 % steps.
 - **Sleep:** the firmware does not allow turning sleep off completely (it rejects 0). "Disable sleep mode" sets the longest allowed time (127.5 min) and keeps the mouse awake while the app is open.
 - **Deep sleep:** the value is read but not written, because its encoding is not fully understood; the current setting is kept.
-- **Macros and other modes:** macros, Bluetooth and wired mode are not supported yet.
-- Tested only with the R1 and its 2.4 GHz receiver (`1D57:FA60`).
+- **Macros:** not supported yet.
+- **Bluetooth:** the mouse accepts no settings over Bluetooth. The app detects Bluetooth mode and asks you to switch to 2.4 GHz or plug in the cable.
+- **USB cable:** all settings work over the cable too (`1D57:FA61`).
+- Tested only with the R1, its 2.4 GHz receiver (`1D57:FA60`) and the cable.
 - **Arabic:** letters are joined correctly and read right to left, but the page layout stays left to right (egui has no full RTL support).
 - **Chinese / Japanese / Korean:** the system font is used (built into Windows; on Linux install `fonts-noto-cjk`). Without the font that language is greyed out in the list.
 

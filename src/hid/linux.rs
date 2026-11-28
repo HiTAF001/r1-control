@@ -71,3 +71,6 @@ impl Device {
         Ok(Some(buf))
     }
 }
+
+/// Bluetooth connection state is not checked on Linux yet.
+pub fn ble_connected(_prefix: &str) -> bool { false }

@@ -1,6 +1,6 @@
 [package]
 name = "r1ctl"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2021"
 description = "Open-source configurator for the Attack Shark R1 wireless mouse (Windows + Linux)"
 license = "MIT"
@@ -21,6 +21,7 @@ windows-sys = { version = "0.59", features = [
     "Win32_Foundation",
     "Win32_Devices_HumanInterfaceDevice",
     "Win32_Devices_DeviceAndDriverInstallation",
+    "Win32_Devices_Properties",
     "Win32_Storage_FileSystem",
     "Win32_Security",
     "Win32_System_IO",
