@@ -37,6 +37,8 @@ pub enum Event {
     Disconnected(String),
     /// mouse switched to Bluetooth: no settings channel
     Bluetooth,
+    /// another Attack Shark model on the same receiver/cable (model code, on cable). Only listened to.
+    OtherModel(u8, bool),
 }
 
 pub fn spawn(ctx: eframe::egui::Context, rx: Receiver<Cmd>, tx: Sender<Event>) {
@@ -65,13 +67,28 @@ pub fn spawn(ctx: eframe::egui::Context, rx: Receiver<Cmd>, tx: Sender<Event>) {
                     continue;
                 }
             };
-            match load(&dev) {
-                Ok(s) => send(Event::Loaded(s)),
+            // Which mouse is this? Learned by listening only; nothing is sent before it is known.
+            let model = match dev.identify(3000) {
+                Ok(m) => m,
                 Err(e) => {
-                    send(if R1::bluetooth_active() { Event::Bluetooth } else { Event::Disconnected(e) });
+                    send(Event::Disconnected(e));
                     std::thread::sleep(Duration::from_secs(2));
                     continue;
                 }
+            };
+            let r1 = model == Some(MODEL_R1);
+            match model {
+                Some(MODEL_R1) => match load(&dev) {
+                    Ok(s) => send(Event::Loaded(s)),
+                    Err(e) => {
+                        send(if R1::bluetooth_active() { Event::Bluetooth } else { Event::Disconnected(e) });
+                        std::thread::sleep(Duration::from_secs(2));
+                        continue;
+                    }
+                },
+                Some(code) => send(Event::OtherModel(code, dev.wired())),
+                None => send(if R1::bluetooth_active() { Event::Bluetooth }
+                             else { Event::Disconnected("fare yanıt vermedi (uykuda, kapalı veya menzil dışında olabilir)".into()) }),
             }
             let mut last_ping = Instant::now();
             let mut last_status = Instant::now();
@@ -83,6 +100,8 @@ pub fn spawn(ctx: eframe::egui::Context, rx: Receiver<Cmd>, tx: Sender<Event>) {
                     if R1::cable_present() != dev.wired() { break }
                 }
                 match rx.recv_timeout(Duration::from_millis(50)) {
+                    // other models: never send anything (the device layer refuses too)
+                    Ok(Cmd::Write(..)) | Ok(Cmd::Reload) if !r1 => {}
                     Ok(Cmd::Write(pkt, label)) => match dev.write(&pkt) {
                         Ok(()) => send(Event::Written(label)),
                         Err(e) => send(Event::Error(format!("{label}: {e}"))),
@@ -107,7 +126,9 @@ pub fn spawn(ctx: eframe::egui::Context, rx: Receiver<Cmd>, tx: Sender<Event>) {
                         break;
                     }
                 }
-                if keep_awake && last_ping.elapsed() > Duration::from_secs(20) {
+                // the model became known or changed (mouse woke up / another mouse paired): start over
+                if dev.model() != model { break }
+                if r1 && keep_awake && last_ping.elapsed() > Duration::from_secs(20) {
                     let _ = dev.read_info();
                     last_ping = Instant::now();
                 }

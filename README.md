@@ -89,6 +89,7 @@ The traffic between the manufacturer's software and the mouse was recorded with 
 - **Battery percentage:** the mouse reports its battery as a level from 0 to 10, so the app shows it in 10 % steps.
 - **Sleep:** the firmware does not allow turning sleep off completely (it rejects 0). "Disable sleep mode" sets the longest allowed time (127.5 min) and keeps the mouse awake while the app is open.
 - **Deep sleep:** the value is read but not written, because its encoding is not fully understood; the current setting is kept.
+- **Other Attack Shark mice:** the vendor ships one and the same program for 18 mice (R1, X8, X11, X11SE, X1, X3 MAX, V3, V3 PRO, V6, G3, G3 PRO and others), all on the same receiver. R1 Control recognises all 18 by the model code in their status packets and shows battery, charging and connection mode. It sends nothing to a model other than the R1 until that model has been verified. If you own one, please open an issue. Details are in [docs/PROTOKOL.md](docs/PROTOKOL.md).
 - **Macros:** not supported yet.
 - **Bluetooth:** the mouse accepts no settings over Bluetooth. The app detects Bluetooth mode and asks you to switch to 2.4 GHz or plug in the cable.
 - **USB cable:** all settings work over the cable too (`1D57:FA61`).

@@ -14,6 +14,55 @@ pub const CONFIG_USAGE_PAGE: u16 = 0x000B;
 /// Status/ACK channel: interface 2, usage page 0x000A (Windows: collection 03)
 pub const STATUS_USAGE_PAGE: u16 = 0x000A;
 pub const CONFIG_INTERFACE: i32 = 2;
+
+// ------------------------------------------------------------------ Model family
+//
+// The vendor's "Attack Shark Software" is one program (byte-identical installer) shipped for
+// 18 mice. They all share the FA60 receiver; the model is the second byte of every status
+// packet (`03 <model> 40 a b`). On the cable each model has its own PID, over Bluetooth the
+// HID-over-GATT device is VID 045E with its own PID. Table taken from the vendor program
+// (profiles MS_1..MS_18). Only the R1 (code 0x10) has been verified, so only the R1 is written to.
+
+/// The R1's model code (status byte 1)
+pub const MODEL_R1: u8 = 0x10;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Model {
+    /// status packet byte 1
+    pub code: u8,
+    /// vendor profile number (MS_n)
+    pub profile: u8,
+    /// USB PID when the mouse is on the cable
+    pub wired_pid: u16,
+    /// Bluetooth HID PID (VID 045E)
+    pub ble_pid: u16,
+}
+
+pub const MODELS: [Model; 18] = [
+    Model { code: 0x85, profile: 1, wired_pid: 0x2055, ble_pid: 0x0085 },
+    Model { code: 0x4D, profile: 2, wired_pid: 0x201B, ble_pid: 0x004D },
+    Model { code: MODEL_R1, profile: 3, wired_pid: 0xFA61, ble_pid: 0x0040 },
+    Model { code: 0x55, profile: 4, wired_pid: 0xFA55, ble_pid: 0x0055 },
+    Model { code: 0x4E, profile: 5, wired_pid: 0x201C, ble_pid: 0x004E },
+    Model { code: 0xB1, profile: 6, wired_pid: 0x2111, ble_pid: 0x00B1 },
+    Model { code: 0xBE, profile: 7, wired_pid: 0x211D, ble_pid: 0x00BE },
+    Model { code: 0x01, profile: 8, wired_pid: 0x211F, ble_pid: 0x0001 },
+    Model { code: 0x03, profile: 9, wired_pid: 0x2121, ble_pid: 0x0003 },
+    Model { code: 0x07, profile: 10, wired_pid: 0x2125, ble_pid: 0x0007 },
+    Model { code: 0x02, profile: 11, wired_pid: 0x2120, ble_pid: 0x0002 },
+    Model { code: 0x06, profile: 12, wired_pid: 0x2124, ble_pid: 0x0006 },
+    Model { code: 0x08, profile: 13, wired_pid: 0x2126, ble_pid: 0x0008 },
+    Model { code: 0x04, profile: 14, wired_pid: 0x2122, ble_pid: 0x0004 },
+    Model { code: 0x0E, profile: 15, wired_pid: 0x212C, ble_pid: 0x000E },
+    Model { code: 0xE5, profile: 16, wired_pid: 0x2155, ble_pid: 0x00E5 },
+    Model { code: 0x24, profile: 17, wired_pid: 0x2224, ble_pid: 0x0224 },
+    Model { code: 0xEA, profile: 18, wired_pid: 0x215A, ble_pid: 0x00EA },
+];
+
+pub fn model_by_code(code: u8) -> Option<&'static Model> { MODELS.iter().find(|m| m.code == code) }
+pub fn model_by_wired_pid(pid: u16) -> Option<&'static Model> { MODELS.iter().find(|m| m.wired_pid == pid) }
+/// Is this a cabled Attack Shark mouse of the family?
+pub fn is_wired_pid(pid: u16) -> bool { model_by_wired_pid(pid).is_some() }
 pub const REPORT_LEN: usize = 64;
 
 pub const RID_STATUS: u8 = 0x03;
@@ -315,18 +364,23 @@ impl KeyBlock {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
-    /// 03 10 40 a b – heartbeat sent every 2 s
+    /// 03 <model> 40 a b – heartbeat sent every 2 s (same format on every model of the family)
     Heartbeat(u8, u8),
-    /// 03 10 50 code rid – write acknowledgement (code 00 = ok)
+    /// 03 10 50 code rid – write acknowledgement (code 00 = ok); R1 only
     Ack { code: u8, rid: u8 },
     Other([u8; 5]),
+}
+
+/// Model code carried by a status packet (heartbeat or ACK)
+pub fn status_model(b: &[u8]) -> Option<u8> {
+    (b.len() >= 5 && b[0] == RID_STATUS && matches!(b[2], 0x40 | 0x50)).then(|| b[1])
 }
 
 pub fn parse_status(b: &[u8]) -> Option<Status> {
     if b.len() < 5 || b[0] != RID_STATUS { return None }
     Some(match (b[1], b[2]) {
-        (0x10, 0x40) => Status::Heartbeat(b[3], b[4]),
-        (0x10, 0x50) => Status::Ack { code: b[3], rid: b[4] },
+        (_, 0x40) => Status::Heartbeat(b[3], b[4]),
+        (MODEL_R1, 0x50) => Status::Ack { code: b[3], rid: b[4] },
         _ => Status::Other([b[0], b[1], b[2], b[3], b[4]]),
     })
 }
@@ -388,6 +442,31 @@ pub fn unhex(s: &str) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn status_model_byte() {
+        // R1 heartbeat and ACK
+        assert_eq!(status_model(&[3, 0x10, 0x40, 1, 9]), Some(MODEL_R1));
+        assert_eq!(parse_status(&[3, 0x10, 0x50, 0, 4]), Some(Status::Ack { code: 0, rid: 4 }));
+        // another model's heartbeat: battery is readable, but it can never count as a write ACK
+        assert_eq!(status_model(&[3, 0x4D, 0x40, 1, 7]), Some(0x4D));
+        assert_eq!(parse_status(&[3, 0x4D, 0x40, 1, 7]), Some(Status::Heartbeat(1, 7)));
+        assert!(!matches!(parse_status(&[3, 0x4D, 0x50, 0, 4]), Some(Status::Ack { .. })));
+        assert_eq!(status_model(&[3, 0x10, 0x20, 0, 0]), None);
+    }
+
+    #[test]
+    fn model_table() {
+        assert_eq!(MODELS.len(), 18);
+        let r1 = model_by_code(MODEL_R1).unwrap();
+        assert_eq!((r1.profile, r1.wired_pid, r1.ble_pid), (3, PID_WIRED, 0x0040));
+        assert_eq!(model_by_wired_pid(0x2120).map(|m| m.code), Some(0x02));
+        // codes and cable PIDs are unique
+        for (i, a) in MODELS.iter().enumerate() {
+            for b in &MODELS[i + 1..] { assert!(a.code != b.code && a.wired_pid != b.wired_pid) }
+        }
+        assert!(!is_wired_pid(0xFA60));
+    }
 
     const FIXTURE: &str = include_str!("../tests/fixtures/capture_2026-11-28.txt");
 

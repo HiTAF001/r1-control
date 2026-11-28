@@ -2,6 +2,7 @@
 
 use crate::hid::{self, Device};
 use crate::protocol::*;
+use std::cell::Cell;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -10,6 +11,10 @@ pub struct R1 {
     /// Separate status collection on Windows; None on Linux (shares the same node)
     status: Option<Device>,
     pub pid: u16,
+    /// model code (status byte 1, or from the cable PID); None until the first status packet
+    model: Cell<Option<u8>>,
+    /// R1_SIM_MODEL=4d: pretend to be another model (testing the read-only screen). Can never be the R1.
+    sim: Option<u8>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -24,11 +29,11 @@ impl R1 {
         // R1_PID=fa61 forces one product id (debugging: talk to the cabled mouse directly)
         let forced = std::env::var("R1_PID").ok().and_then(|s| u16::from_str_radix(s.trim(), 16).ok());
         let all: Vec<_> = list.into_iter()
-            .filter(|d| match forced { Some(p) => d.pid == p, None => d.pid == PID_WIRED || PIDS.contains(&d.pid) })
+            .filter(|d| match forced { Some(p) => d.pid == p, None => is_wired_pid(d.pid) || PIDS.contains(&d.pid) })
             .collect();
         // a cabled mouse wins: while it is on the cable the receiver has no radio link
-        let wired = all.iter().any(|d| d.pid == PID_WIRED);
-        let list: Vec<_> = all.into_iter().filter(|d| (d.pid == PID_WIRED) == wired).collect();
+        let wired = all.iter().any(|d| is_wired_pid(d.pid));
+        let list: Vec<_> = all.into_iter().filter(|d| is_wired_pid(d.pid) == wired).collect();
         if list.is_empty() {
             return Err("Attack Shark R1 alıcısı bulunamadı".into());
         }
@@ -44,16 +49,45 @@ impl R1 {
         };
         let cfg = Device::open(&cfg_info)?;
         let status = match status_info { Some(s) => Some(Device::open(&s)?), None => None };
-        Ok(Self { cfg, status, pid: cfg_info.pid })
+        let sim = std::env::var("R1_SIM_MODEL").ok().and_then(|s| u8::from_str_radix(s.trim(), 16).ok())
+            .filter(|&c| c != MODEL_R1);
+        let model = Cell::new(model_by_wired_pid(cfg_info.pid).map(|m| sim.unwrap_or(m.code)));
+        Ok(Self { cfg, status, pid: cfg_info.pid, model, sim })
     }
 
-    pub fn wired(&self) -> bool { self.pid == PID_WIRED }
+    pub fn wired(&self) -> bool { is_wired_pid(self.pid) }
+
+    /// Model code if known (cable: from the PID; receiver: from the first status packet)
+    pub fn model(&self) -> Option<u8> { self.model.get() }
+
+    /// Learns the model by listening only (nothing is sent to the mouse).
+    /// The receiver sends a heartbeat every ~2 s, so 3 s is enough.
+    pub fn identify(&self, timeout_ms: u32) -> Result<Option<u8>, String> {
+        let deadline = Instant::now() + Duration::from_millis(timeout_ms as u64);
+        while self.model.get().is_none() {
+            let left = deadline.saturating_duration_since(Instant::now()).as_millis() as u32;
+            if left == 0 { break }
+            self.poll_status(left)?;
+        }
+        Ok(self.model.get())
+    }
+
+    /// Every request to the mouse goes through here: only the verified R1 is talked to.
+    /// Other models of the family are only listened to (status packets), never sent anything.
+    fn ensure_r1(&self) -> Result<(), String> {
+        if self.model.get().is_none() { self.identify(3000)?; }
+        match self.model.get() {
+            Some(MODEL_R1) => Ok(()),
+            Some(c) => Err(format!("desteklenmeyen model (kod {c:02x}); güvenlik için fareye hiçbir şey gönderilmiyor")),
+            None => Err("fare tanınamadı (durum paketi gelmedi)".into()),
+        }
+    }
 
     /// The mouse is in Bluetooth mode (paired as "R1mouse…" and connected). No settings over Bluetooth.
     pub fn bluetooth_active() -> bool { hid::ble_connected("R1mouse") }
 
     /// Is the mouse on a USB cable right now? (cheap enumeration, no I/O)
-    pub fn cable_present() -> bool { hid::enumerate(VID).iter().any(|d| d.pid == PID_WIRED) }
+    pub fn cable_present() -> bool { hid::enumerate(VID).iter().any(|d| is_wired_pid(d.pid)) }
 
     fn status_dev(&self) -> &Device { self.status.as_ref().unwrap_or(&self.cfg) }
 
@@ -65,6 +99,7 @@ impl R1 {
             match self.status_dev().read_timeout(5, left.max(1))? {
                 None => return Ok(None),
                 Some(b) => {
+                    if let Some(m) = status_model(&b) { self.model.set(Some(self.sim.unwrap_or(m))) }
                     if let Some(s) = parse_status(&b) { return Ok(Some(s)) }
                 }
             }
@@ -90,11 +125,12 @@ impl R1 {
 
     /// For debugging: raw feature report read
     pub fn debug_get(&self, rid: u8, len: usize) -> Result<Vec<u8>, String> { self.cfg.get_feature(rid, len) }
-    pub fn debug_send(&self, data: &[u8]) -> Result<(), String> { self.cfg.send_feature(data) }
+    pub fn debug_send(&self, data: &[u8]) -> Result<(), String> { self.ensure_r1()?; self.cfg.send_feature(data) }
 
     /// Block read: a0 request -> wait for ready -> GET. The dongle sometimes drops the request
     /// over the air (a0 never becomes 01); in that case it is resent.
     pub fn read_block(&self, rid: u8, len: usize) -> Result<Vec<u8>, String> {
+        self.ensure_r1()?;
         let mut last_err = None;
         for _ in 0..5 {
             // on the cable the mouse refuses the request right after a long read once (error 31): retry
@@ -124,6 +160,7 @@ impl R1 {
     /// Writes the packet and waits for the mouse to ACK (03 10 50 00 rid).
     /// Retries up to 3 times if no ACK arrives (the packet is a full block, so resending it is idempotent).
     pub fn write(&self, pkt: &[u8; REPORT_LEN]) -> Result<(), String> {
+        self.ensure_r1()?;
         for attempt in 0..3 {
             self.drain_status();
             if let Err(e) = self.cfg.send_feature(pkt) {
