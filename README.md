@@ -1,0 +1,100 @@
+# R1 Control
+
+**Attack Shark R1** kablosuz fare için açık kaynak, modern yapılandırma aracı. Windows ve Linux'ta çalışan tek bir Rust programı; sürücü, kurulum ya da arka plan servisi gerektirmez.
+
+> An open-source, modern configurator for the **Attack Shark R1** wireless mouse (Windows + Linux, written in Rust). English summary below.
+
+## Özellikler
+
+| | |
+|---|---|
+| 🎯 **DPI** | 1–8 kademe, 50–18000 DPI; değer kutuya yazılır (sürükleme yok), ±50 düğmeleri, aktif kademe seçimi |
+| ⏱ **Polling rate** | 125 / 250 / 500 / 1000 Hz |
+| 🧭 **Sensör** | Ripple control, angle snap |
+| 🖱 **Tuşlar** | 6 tuşa işlev atama, numaralı fare fotoğrafı, siyah / kırmızı / beyaz renk seçimi (sol tık kırmızı uyarıyla kilitli) |
+| 🔋 **Pil** | Yüzde olarak, canlı |
+| 💤 **Güç** | Uyku süresi (2 dk – 127,5 dk), "uyku modunu kapat", tuş tepki süresi (debounce) |
+| 🛡 **Güvenli yazma** | Her yazma bayt bayt doğrulanmış formatta gönderilir, fareden onay (ACK) beklenir, gelmezse tekrar denenir. Fare geçersiz değerleri kendisi reddeder. |
+| 💾 **Yedek** | `r1ctl backup` / `r1ctl restore` ile ayarlarını dosyaya al, geri yükle |
+
+Değişiklikler anında fareye yazılır ve farenin kendi hafızasında saklanır; programı kapatsanız da ayarlar kalır.
+
+## Kurulum
+
+### Windows
+[Releases](../../releases) sayfasından **`R1Control-Setup.exe`** dosyasını indirip çalıştırın ve **Kur**'a basın.
+
+- Yönetici izni gerekmez; uygulama `%LOCALAPPDATA%\Programs\R1 Control` klasörüne kurulur.
+- Başlat menüsüne (isteğe bağlı masaüstüne) kısayol eklenir.
+- Windows'un *Ayarlar → Uygulamalar* listesinden kaldırılabilir.
+- Kurulum istemeyenler için tek dosyalık `r1ctl-windows-x64-portable.exe` de var.
+
+> İmzasız bir program olduğu için Windows SmartScreen "bilinmeyen yayımcı" uyarısı verebilir: *Ek bilgi → Yine de çalıştır*.
+>
+> Orijinal Attack Shark yazılımı açıkken ikisini aynı anda kullanmayın.
+
+### Linux
+```bash
+tar xzf r1ctl-linux-x64.tar.gz && cd r1ctl-linux-x64
+sudo cp 70-attack-shark-r1.rules /etc/udev/rules.d/
+sudo udevadm control --reload && sudo udevadm trigger   # sonra alıcıyı çıkarıp takın
+./r1ctl
+```
+udev kuralı, normal kullanıcının alıcıya (`/dev/hidraw*`) erişebilmesi içindir.
+
+### Kaynaktan derleme
+```bash
+cargo build --release                    # uygulama (Linux için önce: libxkbcommon-dev libxcb-*-dev libgl1-mesa-dev)
+cargo build --release -p r1ctl-setup     # Windows kurulum dosyası (uygulamayı içine gömer)
+```
+
+## Logo ve fare fotoğrafı
+
+Attack Shark logosu ve R1 fotoğrafı üreticiye aittir, bu depoda **bulunmaz**. Uygulama bunları çalışırken şu sırayla arar:
+
+1. `R1CTL_ASSETS` ortam değişkenindeki klasör
+2. programın yanındaki `assets/` klasörü
+3. kullanıcı klasörü (`%APPDATA%\r1ctl\assets`, `~/.local/share/r1ctl/assets`)
+4. kurulu resmi **Attack Shark Software** (`C:\Program Files (x86)\Attack Shark Software`)
+
+Resmi yazılım Windows'ta kuruluysa hiçbir şey yapmanız gerekmez. Linux'ta veya başka bir bilgisayarda, resmi yazılımın klasörünü bir kez gösterin:
+
+```
+r1ctl import-assets "/yol/Attack Shark Software"
+```
+
+Görseller bulunamazsa arayüz çizilmiş simgelerle çalışmaya devam eder. Logo, uygulamanın renklerine uyması için maviye çevrilerek gösterilir. Fotoğraf beyaz R1'dir; siyah ve kırmızı sürümler uygulama içinde renklendirilerek üretilir.
+
+## Komut satırı
+
+```
+r1ctl                  arayüz
+r1ctl info             mevcut ayarları yazdır
+r1ctl backup  [dosya]  ayarları yedekle
+r1ctl restore [dosya]  yedeği geri yükle (yazdıktan sonra geri okuyup doğrular)
+r1ctl monitor [sn]     alıcıdan gelen durum paketlerini izle
+r1ctl selftest         geri alınabilir yazma testleri (her değişikliği geri alır)
+r1ctl import-assets <klasör>  logo ve fare fotoğrafını resmi yazılımdan kopyala
+```
+
+## Nasıl yapıldı
+
+Üreticinin yazılımı ile fare arasındaki trafik, araya konan bir `hid.dll` ile kaydedildi (`tools/hid_proxy`). Her ayar tek tek değiştirilip paketler eşleştirildi (`tools/capture`). Çıkan protokol [docs/PROTOKOL.md](docs/PROTOKOL.md) dosyasında. `src/protocol.rs` testleri, yakalanan 33 paketin tamamını bayt bayt aynen üretiyor.
+
+## Bilinen sınırlar
+
+- **Pil yüzdesi:** Fare pili 0–10 arası bir seviye olarak bildiriyor, uygulama bunu %10'luk adımlarla gösteriyor.
+- **Uyku:** Firmware uykunun tamamen kapatılmasına izin vermiyor (0 değerini reddediyor). "Uyku modunu kapat" seçeneği süreyi izin verilen en yüksek değere (127,5 dk) çeker.
+- **Derin uyku:** Değeri okunuyor ama kodlaması tam çözülemediği için yazılmıyor; mevcut ayar korunuyor.
+- **Makro ve diğer modlar:** Makro, BLE ve kablolu mod henüz desteklenmiyor.
+- Yalnızca R1 + 2.4 GHz alıcı (`1D57:FA60`) ile test edildi.
+
+## English
+
+R1 Control talks to the 2.4 GHz receiver (`VID 1D57 / PID FA60`) via HID feature reports on interface 2. It supports DPI stages, polling rate, ripple control, angle snap, button remapping, battery level, sleep timer and debounce. Every write is checked with the mouse's ACK and retried when it is lost over the air. The protocol is documented (in Turkish) in `docs/PROTOKOL.md`. On Linux, install the udev rule in `packaging/linux`. The Attack Shark logo and product photo are not part of this repository; they are read at runtime from an installed copy of the official software (or imported once with `r1ctl import-assets <dir>`).
+
+*This project is not affiliated with or endorsed by Attack Shark. All trademarks belong to their owners.*
+
+## Lisans
+
+MIT

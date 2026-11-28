@@ -1,0 +1,122 @@
+# Attack Shark R1 – 2.4G alıcı protokolü
+
+Kaynaklar:
+- 2026-11-28 tarihli yakalama: orijinal yazılım v1.1 (AttackShark.exe 1.0.0.2), 29 işaretli adım. Ham log yayımlanmıyor, ilgili paketler `tests/fixtures/` içinde.
+- Aynı gün `r1ctl` ile yapılan canlı testler (✅🔬 ile işaretli).
+
+İşaretler: ✅ yakalamayla doğrulandı · 🔬 canlı testle doğrulandı · ⚠ tahmin.
+`idx` = feature report tamponundaki bayt sırası (`idx0` = report ID).
+
+## Cihaz
+
+| | |
+|---|---|
+| USB | VID `1D57`, PID `FA60` ("2.4G Wireless Device", rev 1114). Uygulama `FA65`'i de tanıyor. |
+| Ayar kanalı | Arayüz **MI_02**, collection 04 (usage page `0x000B`). 64 baytlık Feature report'lar (ID dahil). |
+| Durum kanalı | MI_02, collection 03 (usage page `0x000A`), 5 baytlık Input report, ID `03`. |
+| Linux | İkisi de aynı `hidraw` düğümünde (arayüz 2). |
+
+Yazma: `SetFeature` (64 bayt). Okuma: `GetFeature`.
+
+## Blok okuma
+
+```
+SET  a0 <ID> <uzunluk> [00 01]     ("0a" için 00 01 eklenir)
+~150 ms bekle
+GET  a0  → a0 01                   (01 = hazır; 00 = henüz değil)
+GET  <ID> (<uzunluk> bayt)
+```
+🔬 Alıcı isteği bazen kablosuz hatta kaybediyor: `a0` hiç `01` olmuyor. İşlenen istekler her zaman ~150 ms'de hazır oluyor. **500 ms içinde hazır olmazsa istek yeniden gönderilmeli** (`r1ctl` 5 kez dener; 20/20 başarılı).
+🔬 Fare uykudayken okuma istekleri cevapsız kalıyor ve fareyi uyandırmıyor.
+
+| ID | Uzunluk | İçerik |
+|---|---|---|
+| `0a` | 128 | Ayar bloğu (aşağıda) |
+| `0b` | 8 | `0b 08 01 09 …` → `01`: ⚠ bağlantı durumu, `09`: pil seviyesi |
+| `06` | 16 | 🔬 Polling: `06 10 <kod> <0xFF−kod>` |
+| `07` | 16 | `07 10 00 ff 08 f7` (anlamı bilinmiyor) |
+| `0c` | 16 | `0c 10 01 fe 05 fa` (anlamı bilinmiyor) |
+| `09` | 64 | sıfırlar |
+| `10`, `22` | – | yanıt yok |
+
+### `0a` bloğu yerleşimi 🔬
+
+```
+0a 80 01 01 fe | DPI idx3..49 (47) | 00 | chk | 0f | güç idx3..10 (8) | chk | 02 | tuşlar idx3..56 (54) | chk
+ 0              5                    52   53    54   55                  63    64   65                     119
+```
+Her alt bloğun sağlaması (checksum), yazma paketindekiyle aynı kuralla hesaplanıyor. Yazılan değerler bir sonraki okumada aynen geri geliyor.
+
+## Durum paketi (Input `03`, 5 bayt)
+
+| Paket | Anlam |
+|---|---|
+| `03 10 40 01 09` | 🔬 Kalp atışı, ~2 saniyede bir. **Alıcı** gönderiyor, fare uyurken de geliyor. `09` = pil seviyesi (0–10, ⚠ %10'luk adım). |
+| `03 10 50 00 NN` | ✅ Yazma **onayı**: `NN` = yazılan report ID. |
+| `03 10 50 01 NN` | 🔬 Yazma **reddedildi** (aralık dışı değer). |
+
+## Report `04` – DPI, ripple, angle snap (✅🔬)
+
+```
+04 38 01 | AS RC EN M1 M2 | D1..D8 | 00×8 | AK | RGB×8 | 02 0f | CK
+```
+
+| idx | Alan |
+|---|---|
+| 3 | Angle snap (0/1) ✅ |
+| 4 | Ripple control (0/1) ✅🔬 |
+| 5 | Etkin kademe maskesi, `3f` = 6 kademe |
+| 6–7 | Yüksek DPI aralığı maskesi (bit i = kademe i+1); ikisi de aynı değer ⚠ |
+| 8–15 | Kademe 1–8 DPI ham değeri (kullanılmayan kademe `01`) |
+| 16–23 | `00` |
+| 24 | Aktif kademe (1'den başlar) ✅ |
+| 25–48 | 8 kademenin LED rengi (RGB) |
+| 49–50 | `02 0f` (sabit) |
+| 51 | `sum(idx3..idx49) & 0xFF` ✅ |
+
+DPI kodlaması (yakalanan 8 değerle tutarlı):
+- Normal aralık: `floor(dpi·3/128)` → 400=`09`, 800=`12`, 1200=`1c`, 2400=`38`, 3200=`4b`, 5000=`75`
+- Yüksek aralık (maske biti 1): `round(dpi·3/256)` → 16000=`bc`, 18000=`d3`
+- `r1ctl` ham değer 255'i aştığında yüksek aralığa geçiyor (~10 880 DPI). ⚠ Ara değerlerdeki gerçek hassasiyet ölçülmedi.
+
+## Report `05` – Güç ve tuş tepki süresi (✅🔬)
+
+```
+05 0f 01 | 00 DH DL 00 ff 00 SL DB | 02 | CK
+```
+
+| idx | Alan |
+|---|---|
+| 4–5 | Derin uyku ⚠: üreticinin ürettiği değerler 60 dk=`33 c8`, 58=`33 a8`, 31=`13 f8`, 30=`13 e8`. "Yarım bayt" formülü bu dört değere uyuyor ama firmware bu formüle uyan bazı değerleri reddediyor (64, 80, 96, 100, 112 reddedildi; 29, 31, 59, 61, 120, 126, 127 kabul edildi). **`r1ctl` bu alanı yazmıyor, olduğu gibi koruyor.** |
+| 9 | Uyku süresi, 30 saniyelik birim. 🔬 Firmware **4…255** aralığını kabul ediyor (2 dk – 127,5 dk); 0–3 reddediliyor. Yani uyku tamamen kapatılamıyor. |
+| 10 | Tuş tepki süresi (debounce), 2 ms birim: 4 ms=`02`, 8 ms=`04` ✅, 6 ms=`03` 🔬 |
+| 11 | `02` (sabit) |
+| 12 | `sum(idx3..idx10) & 0xFF` ✅ |
+
+## Report `06` – Polling rate (✅🔬)
+
+`06 09 01 VV ~VV` · `VV`: `01`=1000, `02`=500, `04`=250, `08`=125 Hz. Geri okuma için `06` bloğu kullanılıyor.
+
+## Report `08` – Tuş atama (✅🔬)
+
+```
+08 3b 01 | 18 × [kod 00 00] | 00 | CK      CK = sum(idx3..idx57)
+```
+
+Mevcut tablo: `02 03 04 0d 3c 0f 06 05 01×8 09 0a`
+
+| Giriş (0'dan) | Fiziksel tuş | Kod |
+|---|---|---|
+| 0 | 1 · Sol | `02` sol tık |
+| 1 | 2 · Sağ | `03` sağ tık |
+| 2 | 3 · Orta | `04` orta |
+| 6 | 4 · Yan ön ✅ | `06` ileri |
+| 7 | 5 · Yan arka | `05` geri |
+| 3 | 6 · DPI tuşu ⚠ | `0d` DPI döngüsü |
+
+Doğrulanan kodlar: `06` ileri, `0e` DPI +, `1b` ses + ✅. `02`–`06` HID tuş sırasına uyuyor (sol, sağ, orta, geri, ileri). `0d`/`0f` ⚠ DPI döngüsü / DPI −. `01` ⚠ devre dışı, `09`/`0a` ⚠ tekerlek.
+
+## Yapılmayanlar
+
+- Makro (`07`/`09`?), BLE ve kablolu mod
+- DPI LED rengini değiştirme (R1 arayüzünde böyle bir seçenek yok)
