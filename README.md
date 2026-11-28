@@ -15,6 +15,8 @@
 | 🔋 **Pil** | Yüzde olarak, canlı |
 | 💤 **Güç** | Uyku süresi (2 dk – 127,5 dk), "uyku modunu kapat", tuş tepki süresi (debounce) |
 | 🛡 **Güvenli yazma** | Her yazma bayt bayt doğrulanmış formatta gönderilir, fareden onay (ACK) beklenir, gelmezse tekrar denenir. Fare geçersiz değerleri kendisi reddeder. |
+| 🌍 **17 dil** | Sistem diline göre kendini ayarlar: English, Türkçe, Deutsch, Français, Español, Português, Italiano, Polski, Suomi, Русский, Українська, Tiếng Việt, Bahasa Indonesia, 日本語, 한국어, 简体中文, العربية. Hakkında sayfasından elle de seçilebilir. |
+| 🐧 **Linux** | X11 ve Wayland |
 | 💾 **Yedek** | `r1ctl backup` / `r1ctl restore` ile ayarlarını dosyaya al, geri yükle |
 
 Değişiklikler anında fareye yazılır ve farenin kendi hafızasında saklanır; programı kapatsanız da ayarlar kalır.
@@ -88,10 +90,12 @@ r1ctl import-assets <klasör>  logo ve fare fotoğrafını resmi yazılımdan ko
 - **Derin uyku:** Değeri okunuyor ama kodlaması tam çözülemediği için yazılmıyor; mevcut ayar korunuyor.
 - **Makro ve diğer modlar:** Makro, BLE ve kablolu mod henüz desteklenmiyor.
 - Yalnızca R1 + 2.4 GHz alıcı (`1D57:FA60`) ile test edildi.
+- **Arapça:** Harfler doğru birleşiyor ve sağdan sola okunuyor, ama sayfa düzeni soldan sağa kalıyor (egui tam RTL desteklemiyor).
+- **Çince / Japonca / Korece:** Sistemdeki yazı tipi kullanılıyor (Windows'ta hazır; Linux'ta `fonts-noto-cjk` gerekir). Yazı tipi yoksa o dil listede pasif görünür.
 
 ## English
 
-R1 Control talks to the 2.4 GHz receiver (`VID 1D57 / PID FA60`) via HID feature reports on interface 2. It supports DPI stages, polling rate, ripple control, angle snap, button remapping, battery level, sleep timer and debounce. Every write is checked with the mouse's ACK and retried when it is lost over the air. The protocol is documented (in Turkish) in `docs/PROTOKOL.md`. On Linux, install the udev rule in `packaging/linux`. The Attack Shark logo and product photo are not part of this repository; they are read at runtime from an installed copy of the official software (or imported once with `r1ctl import-assets <dir>`).
+R1 Control talks to the 2.4 GHz receiver (`VID 1D57 / PID FA60`) via HID feature reports on interface 2. The interface follows the system language (17 languages, switchable on the About page) and runs on X11 and Wayland. It supports DPI stages, polling rate, ripple control, angle snap, button remapping, battery level, sleep timer and debounce. Every write is checked with the mouse's ACK and retried when it is lost over the air. The protocol is documented (in Turkish) in `docs/PROTOKOL.md`. On Linux, install the udev rule in `packaging/linux`. The Attack Shark logo and product photo are not part of this repository; they are read at runtime from an installed copy of the official software (or imported once with `r1ctl import-assets <dir>`).
 
 *This project is not affiliated with or endorsed by Attack Shark. All trademarks belong to their owners.*
 

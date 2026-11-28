@@ -40,9 +40,6 @@ pub enum MouseColor {
 
 impl MouseColor {
     pub const ALL: [MouseColor; 3] = [MouseColor::Black, MouseColor::Red, MouseColor::White];
-    pub fn name(self) -> &'static str {
-        match self { Self::Black => "Siyah", Self::Red => "Kırmızı", Self::White => "Beyaz" }
-    }
     pub fn key(self) -> &'static str {
         match self { Self::Black => "siyah", Self::Red => "kirmizi", Self::White => "beyaz" }
     }
