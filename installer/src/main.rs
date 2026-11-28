@@ -173,9 +173,12 @@ foreach ($f in @('Programs','Desktop')) {
 
     /// Original app icon (teal ring), or the Attack Shark logo when the official software is installed.
     fn icon_rgba() -> (Vec<u8>, usize) {
-        let vendor = ["ProgramFiles(x86)", "ProgramFiles"].iter()
-            .filter_map(|v| std::env::var_os(v))
-            .map(|p| PathBuf::from(p).join(r"Attack Shark Software\res\skins\logo_1.png"))
+        // the app's own imported copy first (survives removing the official software), then the vendor install
+        let user = std::env::var_os("APPDATA").map(|p| PathBuf::from(p).join(r"r1ctl\assets\logo_1.png"));
+        let vendor = user.into_iter()
+            .chain(["ProgramFiles(x86)", "ProgramFiles"].iter()
+                .filter_map(|v| std::env::var_os(v))
+                .map(|p| PathBuf::from(p).join(r"Attack Shark Software\res\skins\logo_1.png")))
             .find(|p| p.is_file())
             .and_then(|p| decode_png(&p));
         if let Some((mut px, w, h)) = vendor {
