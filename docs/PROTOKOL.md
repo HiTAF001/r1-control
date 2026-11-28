@@ -150,5 +150,4 @@ Doğrulanan kodlar: `06` ileri, `0e` DPI +, `1b` ses + ✅. `02`–`06` HID tuş
 
 - Makro (`07`/`09`?)
 - Bluetooth üzerinden ayar (fare BLE'de ayar kanalı sunmuyor)
-- 🔬 Güç bloğu sabahki yedekte uyku `3c`, tepki `02` iken, sonradan **her iki yolda da** (alıcı ve kablo) uyku `3d`, tepki `01` okundu. Sağlama baytı aynı kaldı. Bu kablo/alıcı farkı değil, değerin kendisi değişmiş. Nedeni bilinmiyor.
 - DPI LED rengini değiştirme (R1 arayüzünde böyle bir seçenek yok)
