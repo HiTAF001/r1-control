@@ -1,0 +1,42 @@
+[package]
+name = "r1ctl"
+version = "0.1.0"
+edition = "2021"
+description = "Open-source configurator for the Attack Shark R1 wireless mouse (Windows + Linux)"
+license = "MIT"
+readme = "README.md"
+keywords = ["mouse", "hid", "attack-shark", "configurator"]
+categories = ["hardware-support", "gui"]
+
+[[bin]]
+name = "r1ctl"
+path = "src/main.rs"
+
+[dependencies]
+eframe = { version = "0.31", default-features = false, features = ["glow", "default_fonts", "wayland", "x11"] }
+png = "0.17"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_Devices_HumanInterfaceDevice",
+    "Win32_Devices_DeviceAndDriverInstallation",
+    "Win32_Storage_FileSystem",
+    "Win32_Security",
+    "Win32_System_IO",
+    "Win32_System_Threading",
+    "Win32_System_SystemInformation",
+    "Win32_UI_Input_KeyboardAndMouse",
+] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+
+[workspace]
+members = [".", "installer"]

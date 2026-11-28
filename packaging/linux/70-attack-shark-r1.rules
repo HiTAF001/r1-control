@@ -1,0 +1,5 @@
+# Lets a normal user access the Attack Shark R1 receiver (hidraw).
+# Install:  sudo cp 70-attack-shark-r1.rules /etc/udev/rules.d/ && sudo udevadm control --reload && sudo udevadm trigger
+# Then unplug and replug the receiver.
+KERNEL=="hidraw*", ATTRS{idVendor}=="1d57", ATTRS{idProduct}=="fa60", MODE="0660", TAG+="uaccess"
+KERNEL=="hidraw*", ATTRS{idVendor}=="1d57", ATTRS{idProduct}=="fa65", MODE="0660", TAG+="uaccess"

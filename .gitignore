@@ -1,0 +1,16 @@
+/target
+# Copy of the vendor software and capture logs (copyrighted / personal, do not publish)
+/capture/
+# Personal settings backups
+/yedek/
+*.txt.bak
+# Build outputs
+tools/hid_proxy/*.dll
+tools/hid_proxy/*.lib
+tools/hid_proxy/*.pdb
+tools/hid_proxy/*.exe
+# Machine-specific build environment
+tools/env_windows_gnu.sh
+__pycache__/
+/assets/
+/target-linux/

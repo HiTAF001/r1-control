@@ -1,0 +1,15 @@
+[package]
+name = "r1ctl-setup"
+version = "0.1.0"
+edition = "2021"
+description = "Windows installer for R1 Control (embeds r1ctl.exe)"
+license = "MIT"
+build = "build.rs"
+
+[[bin]]
+name = "R1Control-Setup"
+path = "src/main.rs"
+
+[target.'cfg(windows)'.dependencies]
+eframe = { version = "0.31", default-features = false, features = ["glow", "default_fonts"] }
+png = "0.17"

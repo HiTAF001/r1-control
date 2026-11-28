@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=R1 Control
+Comment=Attack Shark R1 mouse configurator
+Exec=r1ctl
+Icon=input-mouse
+Terminal=false
+Categories=Settings;HardwareSettings;
