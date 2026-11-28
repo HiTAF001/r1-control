@@ -15,13 +15,15 @@ Kaynaklar:
 | Ayar kanalı | Arayüz **MI_02**, collection 04 (usage page `0x000B`). 64 baytlık Feature report'lar (ID dahil). |
 | Durum kanalı | MI_02, collection 03 (usage page `0x000A`), 5 baytlık Input report, ID `03`. |
 | Linux | İkisi de aynı `hidraw` düğümünde (arayüz 2). |
+| Kablo 🔬 | Fare kabloyla takılınca kendisi `1D57:FA61` olarak görünüyor (seri `R1MOUSE-001`), report düzeni aynı. Kablodayken alıcı (`FA60`) kalp atışı göndermiyor; ayarlar kablo üzerinden okunup yazılıyor. Uzun bir GET'ten hemen sonraki ilk SetFeature bir kez hata 31 ile reddediliyor, tekrar denenince geçiyor. |
+| Bluetooth 🔬 | Fare BLE cihazı `R1mouse…` olarak eşleşiyor (HID-over-GATT, Battery servisi `180F`). Bu modda ayar kanalı yok, alıcı da sessiz. Windows'ta bağlı olup olmadığı DEVPROPKEY `{83DA6326-97A6-4088-9453-A1923F573B29}` pid 15 ile okunuyor. |
 
 Yazma: `SetFeature` (64 bayt). Okuma: `GetFeature`.
 
 ## Blok okuma
 
 ```
-SET  a0 <ID> <uzunluk> [00 01]     ("0a" için 00 01 eklenir)
+SET  a0 <ID> <uzunluk> [00 <profil>]   ("0a" için 00 01; 🔬 son bayt profil numarası)
 ~150 ms bekle
 GET  a0  → a0 01                   (01 = hazır; 00 = henüz değil)
 GET  <ID> (<uzunluk> bayt)
@@ -51,7 +53,7 @@ Her alt bloğun sağlaması (checksum), yazma paketindekiyle aynı kuralla hesap
 
 | Paket | Anlam |
 |---|---|
-| `03 10 40 01 09` | 🔬 Kalp atışı, ~2 saniyede bir. **Alıcı** gönderiyor, fare uyurken de geliyor. `09` = pil seviyesi (0–10, ⚠ %10'luk adım). |
+| `03 10 40 AA BB` | 🔬 Kalp atışı, ~2 saniyede bir. **Alıcı** (kablodayken fare) gönderiyor, fare uyurken de geliyor. `BB` = pil seviyesi (0–10, ⚠ %10'luk adım). `AA` = bağlantı bayrakları: kablosuzda `01`, kabloda şarj olurken `03` → bit 1 (`0x02`) = **şarj oluyor**. |
 | `03 10 50 00 NN` | ✅ Yazma **onayı**: `NN` = yazılan report ID. |
 | `03 10 50 01 NN` | 🔬 Yazma **reddedildi** (aralık dışı değer). |
 
@@ -118,5 +120,7 @@ Doğrulanan kodlar: `06` ileri, `0e` DPI +, `1b` ses + ✅. `02`–`06` HID tuş
 
 ## Yapılmayanlar
 
-- Makro (`07`/`09`?), BLE ve kablolu mod
+- Makro (`07`/`09`?)
+- Bluetooth üzerinden ayar (fare BLE'de ayar kanalı sunmuyor)
+- 🔬 Kabloda okunan güç bloğu kablosuzdakinden farklı (uyku `3d`, tepki `01`; kablosuzda `3c`/`02`). Nedeni bilinmiyor; kablo üzerinden güç yazması denenmedi.
 - DPI LED rengini değiştirme (R1 arayüzünde böyle bir seçenek yok)

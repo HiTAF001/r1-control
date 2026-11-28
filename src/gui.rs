@@ -25,7 +25,7 @@ const BAD: Color32 = Color32::from_rgb(0xff, 0x4d, 0x5e);
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page { Performance, Buttons, Power, About }
 
-enum Conn { Searching, Online, Offline(String) }
+enum Conn { Searching, Online, Offline(String), Bluetooth }
 
 struct Toast { text: String, ok: bool, at: Instant }
 
@@ -36,6 +36,10 @@ pub struct App {
     page: Page,
     snap: Option<Snapshot>,
     battery: Option<u8>,
+    /// heartbeat link flags (bit 1 = charging)
+    link: u8,
+    /// mouse on the USB cable
+    wired: bool,
     dpi_edit: [u32; STAGES],
     /// Text typed into the DPI boxes (applied on Enter / focus loss)
     dpi_text: [String; STAGES],
@@ -109,6 +113,8 @@ impl App {
             },
             snap: None,
             battery: None,
+            link: 0,
+            wired: false,
             dpi_edit: [800; STAGES],
             sleep_edit: 30.0,
             debounce_edit: 4,
@@ -119,6 +125,9 @@ impl App {
             lang_auto,
         }
     }
+
+    /// Heartbeat bit 1: set while the mouse is on a cable and charging (live-tested 2026-11-28).
+    fn charging(&self) -> bool { self.battery.is_some() && self.link & 0x02 != 0 }
 
     fn toast(&mut self, text: impl Into<String>, ok: bool) {
         self.toasts.push(Toast { text: text.into(), ok, at: Instant::now() });
@@ -190,16 +199,24 @@ impl App {
     fn pump(&mut self) {
         while let Ok(ev) = self.rx.try_recv() {
             match ev {
-                Event::Connecting => if self.snap.is_none() { self.conn = Conn::Searching },
+                // a reconnect attempt must not hide "Bluetooth mode" (the worker keeps retrying the receiver)
+                Event::Connecting => if self.snap.is_none() && !matches!(self.conn, Conn::Bluetooth) { self.conn = Conn::Searching },
                 Event::Loaded(s) => {
                     self.battery = Some(s.battery_raw);
+                    self.link = s.link;
+                    self.wired = s.wired;
                     self.snap = Some(s);
                     self.conn = Conn::Online;
                     self.sync_edits();
                 }
-                Event::Battery(b) => self.battery = Some(b),
+                Event::Status(a, b) => { self.link = a; self.battery = Some(b) }
                 Event::Written(l) => self.toast(f(i18n::t().applied, &[&l]), true),
                 Event::Error(e) => self.toast(i18n::err(&e), false),
+                Event::Bluetooth => {
+                    self.snap = None;
+                    self.battery = None;
+                    self.conn = Conn::Bluetooth;
+                }
                 Event::Disconnected(e) => {
                     if self.snap.is_some() { self.toast(i18n::t().lost, false) }
                     self.snap = None;
@@ -236,6 +253,7 @@ impl eframe::App for App {
                             Page::About => self.page_about(ui),
                         },
                         _ if self.page == Page::About => self.page_about(ui),
+                        (Conn::Bluetooth, _) => notice_state(ui, i18n::t().bt_title, i18n::t().bt_hint),
                         (Conn::Offline(e), _) => empty_state(ui, i18n::t().nf_title, &format!("{}\n{}", i18n::err(e), i18n::t().nf_hint)),
                         _ => empty_state(ui, i18n::t().srch_title, i18n::t().srch_sub),
                     }
@@ -286,9 +304,10 @@ impl App {
         }
         ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
             let (dot, txt) = match &self.conn {
-                Conn::Online => (OK, l.conn_online),
+                Conn::Online => (OK, if self.wired { l.conn_wired } else { l.conn_online }),
                 Conn::Searching => (WARN, l.conn_searching),
                 Conn::Offline(_) => (BAD, l.conn_offline),
+                Conn::Bluetooth => (ACCENT, l.conn_bt),
             };
             ui.horizontal(|ui| {
                 let (r, p) = ui.allocate_painter(Vec2::splat(10.0), Sense::hover());
@@ -316,7 +335,7 @@ impl App {
                 ui.label(RichText::new(d(sub)).size(13.0).color(MUTED));
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                battery_widget(ui, self.battery);
+                battery_widget(ui, self.battery, self.charging());
             });
         });
     }
@@ -570,7 +589,12 @@ impl App {
                     match self.battery {
                         Some(b) => {
                             let pct = battery_percent(b);
-                            ui.label(RichText::new(pct_text(pct)).size(40.0).strong().color(battery_color(pct)));
+                            ui.horizontal(|ui| {
+                                ui.label(RichText::new(pct_text(pct)).size(40.0).strong().color(battery_color(pct)));
+                                if self.charging() {
+                                    ui.label(RichText::new(format!("⚡ {}", d(l.charging))).size(16.0).strong().color(OK));
+                                }
+                            });
                             big_bar(ui, pct as f32 / 100.0, battery_color(pct));
                             ui.add_space(4.0);
                             ui.label(RichText::new(d(&f(l.bat_note, &[&b]))).size(11.5).color(MUTED));
@@ -833,7 +857,7 @@ fn battery_color(pct: u8) -> Color32 {
     if pct <= 20 { BAD } else if pct <= 40 { WARN } else { OK }
 }
 
-fn battery_widget(ui: &mut egui::Ui, level: Option<u8>) {
+fn battery_widget(ui: &mut egui::Ui, level: Option<u8>, charging: bool) {
     egui::Frame::default().fill(CARD).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(CornerRadius::same(12))
         .inner_margin(Margin::symmetric(14, 8))
         .show(ui, |ui| {
@@ -851,6 +875,9 @@ fn battery_widget(ui: &mut egui::Ui, level: Option<u8>) {
                         let fill = egui::Rect::from_min_size(body.min + Vec2::new(2.5, 2.5), Vec2::new(fill_w, body.height() - 5.0));
                         p.rect_filled(fill, CornerRadius::same(2), battery_color(pct));
                         ui.label(RichText::new(pct_text(pct)).size(15.0).strong().color(TEXT));
+                        if charging {
+                            ui.label(RichText::new("⚡").size(15.0).color(OK)).on_hover_text(d(i18n::t().charging));
+                        }
                     }
                     None => { ui.label(RichText::new("—").size(15.0).color(MUTED)); }
                 }
@@ -903,6 +930,22 @@ fn slot_name(n: usize) -> String {
     let l = i18n::t();
     let name = [l.b_left, l.b_right, l.b_middle, l.b_fwd, l.b_back, l.b_dpi][n];
     format!("{} · {}", n + 1, d(name))
+}
+
+/// Static message (no spinner) under a drawn Bluetooth symbol.
+fn notice_state(ui: &mut egui::Ui, title: &str, sub: &str) {
+    ui.add_space(80.0);
+    ui.vertical_centered(|ui| {
+        let (r, p) = ui.allocate_painter(Vec2::new(40.0, 48.0), Sense::hover());
+        let c = r.rect.center();
+        let pts: Vec<egui::Pos2> = [(-10.0, -10.0), (10.0, 10.0), (0.0, 20.0), (0.0, -20.0), (10.0, -10.0), (-10.0, 10.0)]
+            .iter().map(|&(x, y)| c + Vec2::new(x, y)).collect();
+        p.add(egui::Shape::line(pts, Stroke::new(3.0_f32, ACCENT)));
+        ui.add_space(10.0);
+        ui.label(RichText::new(d(title)).size(20.0).strong().color(TEXT));
+        ui.add_space(4.0);
+        ui.label(RichText::new(d(sub)).size(13.0).color(MUTED));
+    });
 }
 
 fn empty_state(ui: &mut egui::Ui, title: &str, sub: &str) {

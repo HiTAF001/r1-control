@@ -1,6 +1,6 @@
 [package]
 name = "r1ctl-setup"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2021"
 description = "Windows installer for R1 Control (embeds r1ctl.exe)"
 license = "MIT"

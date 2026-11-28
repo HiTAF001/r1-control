@@ -21,6 +21,8 @@ fn main() {
         Some("selftest") => cli::selftest(),
         Some("debug-read") => cli::debug_read(),
         Some("probe") => cli::probe(&args[1..].iter().filter_map(|s| u8::from_str_radix(s, 16).ok()).collect::<Vec<_>>()),
+        Some("req") => cli::req(args.get(1).and_then(|s| s.parse().ok()).unwrap_or(64), &args[2..].iter().filter_map(|s| u8::from_str_radix(s, 16).ok()).collect::<Vec<_>>()),
+        Some("raw-get") => cli::raw_get(&args[1..].iter().filter_map(|s| u8::from_str_radix(s, 16).ok()).collect::<Vec<_>>()),
         Some("sleep-off-test") => cli::sleep_off_test(),
         Some("keepalive-test") => cli::keepalive_test(args.get(1).and_then(|s| s.parse().ok()).unwrap_or(2)),
         Some("limits-test") => cli::limits_test(),

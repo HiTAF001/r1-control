@@ -71,6 +71,31 @@ pub fn debug_read() {
     }
 }
 
+/// Plain GetFeature of the given report IDs, without the a0 request (read only).
+pub fn raw_get(ids: &[u8]) {
+    let d = open();
+    for &rid in ids {
+        for len in [8usize, 16, 64, 65] {
+            println!("GET {rid:02x} len {len}: {:?}", d.debug_get(rid, len).map(|b| hex(&b[..b.len().min(24)])));
+        }
+    }
+}
+
+/// Read request with custom a0 bytes: `req <getlen> a0 <rid> <len> [..]` (only a0 requests, never a settings write).
+pub fn req(getlen: usize, bytes: &[u8]) {
+    if bytes.first() != Some(&RID_REQUEST) { println!("yalnızca a0 istekleri"); return }
+    let d = open();
+    let r = d.debug_send(&report(bytes));
+    std::thread::sleep(std::time::Duration::from_millis(150));
+    let mut ready = None;
+    for _ in 0..8 {
+        if let Ok(a) = d.debug_get(RID_REQUEST, 8) { if a[1] == 1 { ready = Some(a); break } }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let g = d.debug_get(bytes[1], getlen).map(|b| hex(&b));
+    println!("{} -> set {:?} ready {:?} get {:?}", hex(bytes), r, ready.map(|a| hex(&a)), g);
+}
+
 /// Tries to read the given block IDs (read requests only, no writes)
 pub fn probe(ids: &[u8]) {
     let d = open();

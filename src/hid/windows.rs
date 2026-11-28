@@ -175,3 +175,40 @@ impl Drop for Device {
         }
     }
 }
+
+/// Is a Bluetooth LE device whose name starts with `prefix` paired *and connected* right now?
+/// (The R1 shows up as "R1mouse…" in Bluetooth mode; settings cannot be changed over Bluetooth.)
+pub fn ble_connected(prefix: &str) -> bool {
+    use windows_sys::Win32::Devices::Properties::{DEVPROPKEY, DEVPROPTYPE};
+    // DEVPKEY_Device_FriendlyName and the Bluetooth "is connected" key
+    const NAME: DEVPROPKEY = DEVPROPKEY {
+        fmtid: GUID::from_u128(0xa45c254e_df1c_4efd_8020_67d146a850e0), pid: 14 };
+    const CONNECTED: DEVPROPKEY = DEVPROPKEY {
+        fmtid: GUID::from_u128(0x83da6326_97a6_4088_9453_a1923f573b29), pid: 15 };
+    unsafe {
+        let enumerator = wide("BTHLE");
+        let set = SetupDiGetClassDevsW(null(), enumerator.as_ptr(), null_mut(), DIGCF_ALLCLASSES | DIGCF_PRESENT);
+        if set == INVALID_HANDLE_VALUE as HDEVINFO { return false }
+        let mut found = false;
+        let mut i = 0;
+        loop {
+            let mut dev: SP_DEVINFO_DATA = zeroed();
+            dev.cbSize = size_of::<SP_DEVINFO_DATA>() as u32;
+            if SetupDiEnumDeviceInfo(set, i, &mut dev) == 0 { break }
+            i += 1;
+            let mut ty: DEVPROPTYPE = 0;
+            let mut name = [0u16; 128];
+            if SetupDiGetDevicePropertyW(set, &dev, &NAME, &mut ty, name.as_mut_ptr() as *mut u8,
+                                         (name.len() * 2) as u32, null_mut(), 0) == 0 { continue }
+            let n = name.iter().position(|&c| c == 0).unwrap_or(name.len());
+            if !String::from_utf16_lossy(&name[..n]).starts_with(prefix) { continue }
+            let mut on = 0u8;
+            if SetupDiGetDevicePropertyW(set, &dev, &CONNECTED, &mut ty, &mut on, 1, null_mut(), 0) != 0 && on != 0 {
+                found = true;
+                break;
+            }
+        }
+        SetupDiDestroyDeviceInfoList(set);
+        found
+    }
+}
