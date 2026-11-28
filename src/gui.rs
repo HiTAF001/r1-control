@@ -75,6 +75,7 @@ pub fn run() -> eframe::Result {
         }
         viewport = viewport.with_icon(egui::IconData { rgba, width: s as u32, height: s as u32 });
     }
+    // OpenGL (glow): measured ~85 MB here; wgpu (DX12/Vulkan) used ~340 MB for the same UI
     let opts = eframe::NativeOptions { viewport, ..Default::default() };
     eframe::run_native("R1 Control", opts, Box::new(|cc| Ok(Box::new(App::new(cc)))))
 }
@@ -671,19 +672,15 @@ impl App {
 
     fn page_about(&mut self, ui: &mut egui::Ui) {
         let l = i18n::t();
-        if !self.fonts_all {
-            // the language list shows every script
-            lang::install_fonts(ui.ctx(), lang::current(), true);
-            self.fonts_all = true;
-        }
         let mut choice: Option<Option<usize>> = None;
+        let mut list_open = false;
         card(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(d(l.language)).size(16.5).strong().color(TEXT));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let native = |i: usize| lang::d(lang::LANGS[i].1);
                     let shown = if self.lang_auto { format!("{} · {}", d(l.lang_auto), native(lang::current())) } else { native(lang::current()) };
-                    egui::ComboBox::from_id_salt("lang").width(260.0).height(640.0).selected_text(shown).show_ui(ui, |ui| {
+                    list_open = egui::ComboBox::from_id_salt("lang").width(260.0).height(640.0).selected_text(shown).show_ui(ui, |ui| {
                         if ui.selectable_label(self.lang_auto, d(l.lang_auto)).clicked() { choice = Some(None) }
                         ui.separator();
                         for i in 0..lang::LANGS.len() {
@@ -692,7 +689,7 @@ impl App {
                             let sel = !self.lang_auto && i == lang::current();
                             if ui.add_enabled(ok, egui::SelectableLabel::new(sel, txt)).clicked() { choice = Some(Some(i)) }
                         }
-                    });
+                    }).inner.is_some();
                 });
             });
         });
@@ -701,7 +698,14 @@ impl App {
             assets::save_setting("dil", c.map_or("auto", |i| lang::LANGS[i].0));
             self.lang_auto = c.is_none();
             lang::set_current(i);
-            lang::install_fonts(ui.ctx(), i, true);
+            lang::install_fonts(ui.ctx(), i, false);
+            self.fonts_all = false;
+        } else if list_open != self.fonts_all {
+            // The Chinese/Japanese/Korean system fonts (~45 MB) are only needed to draw those names
+            // in the language list: load them while the list is open, drop them when it closes.
+            lang::install_fonts(ui.ctx(), lang::current(), list_open);
+            self.fonts_all = list_open;
+            ui.ctx().request_repaint();
         }
         ui.add_space(16.0);
         card(ui, |ui| {
