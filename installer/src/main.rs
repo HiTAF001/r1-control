@@ -8,9 +8,15 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(windows)]
+#[path = "../../src/lang.rs"]
+mod lang;
+#[cfg(windows)]
+mod tr;
+
 #[cfg(not(windows))]
 fn main() {
-    eprintln!("Kurulum programı yalnızca Windows içindir.");
+    eprintln!("The installer is for Windows only.");
 }
 
 #[cfg(windows)]
@@ -25,6 +31,7 @@ mod win {
     use std::path::{Path, PathBuf};
     use std::process::Command;
     use std::sync::{Arc, Mutex};
+    use crate::{lang, tr};
 
     const PAYLOAD: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/payload.bin"));
     const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -85,7 +92,7 @@ foreach ($t in $targets) {
   $s.TargetPath = $env:R1_EXE
   $s.WorkingDirectory = $env:R1_DIR
   $s.IconLocation = $env:R1_ICON
-  $s.Description = 'Attack Shark R1 ayarları'
+  $s.Description = 'Attack Shark R1 settings'
   $s.Save()
 }
 "#;
@@ -98,24 +105,24 @@ foreach ($f in @('Programs','Desktop')) {
 "#;
 
     fn install(desktop: bool) -> Result<PathBuf, String> {
-        if PAYLOAD.is_empty() { return Err("kurulum dosyası uygulamayı içermiyor".into()) }
+        if PAYLOAD.is_empty() { return Err("this setup file does not contain the app".into()) }
         let dir = install_dir();
         stop_running_app();
-        std::fs::create_dir_all(&dir).map_err(|e| format!("klasör oluşturulamadı: {e}"))?;
+        std::fs::create_dir_all(&dir).map_err(|e| format!("could not create the folder: {e}"))?;
         let exe = dir.join("r1ctl.exe");
-        std::fs::write(&exe, PAYLOAD).map_err(|e| format!("r1ctl.exe yazılamadı (uygulama açık mı?): {e}"))?;
+        std::fs::write(&exe, PAYLOAD).map_err(|e| format!("could not write r1ctl.exe (is the app open?): {e}"))?;
         let me = std::env::current_exe().map_err(|e| e.to_string())?;
         let un = dir.join("uninstall.exe");
         if me != un {
-            std::fs::copy(&me, &un).map_err(|e| format!("uninstall.exe yazılamadı: {e}"))?;
+            std::fs::copy(&me, &un).map_err(|e| format!("could not write uninstall.exe: {e}"))?;
         }
         let icon = dir.join("r1ctl.ico");
-        std::fs::write(&icon, make_ico()).map_err(|e| format!("simge yazılamadı: {e}"))?;
+        std::fs::write(&icon, make_ico()).map_err(|e| format!("could not write the icon: {e}"))?;
 
         powershell(SHORTCUTS, &[
             ("R1_EXE", &exe), ("R1_DIR", &dir), ("R1_ICON", &icon),
             ("R1_DESKTOP", Path::new(if desktop { "1" } else { "0" })),
-        ]).map_err(|e| format!("kısayol oluşturulamadı: {e}"))?;
+        ]).map_err(|e| format!("could not create the shortcut: {e}"))?;
 
         let un_cmd = format!("\"{}\" --uninstall", un.display());
         let size_kb = ((PAYLOAD.len() as u64 + std::fs::metadata(&un).map(|m| m.len()).unwrap_or(0)) / 1024).to_string();
@@ -132,7 +139,7 @@ foreach ($f in @('Programs','Desktop')) {
             ("NoModify", "REG_DWORD", "1"),
             ("NoRepair", "REG_DWORD", "1"),
         ] {
-            reg(&["add", REG_KEY, "/v", name, "/t", kind, "/d", val, "/f"]).map_err(|e| format!("kayıt defteri: {e}"))?;
+            reg(&["add", REG_KEY, "/v", name, "/t", kind, "/d", val, "/f"]).map_err(|e| format!("registry: {e}"))?;
         }
         Ok(exe)
     }
@@ -140,11 +147,11 @@ foreach ($f in @('Programs','Desktop')) {
     fn uninstall() -> Result<(), String> {
         let dir = install_dir();
         stop_running_app();
-        powershell(REMOVE_SHORTCUTS, &[]).map_err(|e| format!("kısayollar silinemedi: {e}"))?;
+        powershell(REMOVE_SHORTCUTS, &[]).map_err(|e| format!("could not remove the shortcuts: {e}"))?;
         let _ = reg(&["delete", REG_KEY, "/f"]);
         for f in ["r1ctl.exe", "r1ctl.ico"] {
             let p = dir.join(f);
-            if p.exists() { std::fs::remove_file(&p).map_err(|e| format!("{f} silinemedi: {e}"))? }
+            if p.exists() { std::fs::remove_file(&p).map_err(|e| format!("could not delete {f}: {e}"))? }
         }
         Ok(())
     }
@@ -297,11 +304,15 @@ foreach ($f in @('Programs','Desktop')) {
             if args.iter().any(|a| a == "--uninstall") && r.is_ok() { schedule_self_delete() }
             std::process::exit(if r.is_ok() { 0 } else { 1 });
         }
+        // same language as the app: R1CTL_LANG > app setting "dil" > system language
+        let pref = std::env::var("R1CTL_LANG").ok().or_else(saved_lang);
+        let li = pref.as_deref().and_then(lang::index_of).unwrap_or_else(lang::detect);
+        lang::set_current(if lang::font_available(li) { li } else { lang::EN });
         let (rgba, s) = icon_rgba();
         let opts = eframe::NativeOptions {
             viewport: egui::ViewportBuilder::default()
-                .with_title(format!("{APP} kurulumu"))
-                .with_inner_size([520.0, 400.0])
+                .with_title(tr::t().title)
+                .with_inner_size([520.0, 430.0])
                 .with_resizable(false)
                 .with_maximize_button(false)
                 .with_icon(egui::IconData { rgba, width: s as u32, height: s as u32 }),
@@ -318,6 +329,7 @@ foreach ($f in @('Programs','Desktop')) {
         };
         eframe::run_native("R1 Control Setup", opts, Box::new(|cc| {
             style(&cc.egui_ctx);
+            lang::install_fonts(&cc.egui_ctx, lang::current(), false);
             Ok(Box::new(setup))
         }))
     }
@@ -342,6 +354,7 @@ foreach ($f in @('Programs','Desktop')) {
                 if let Ok(p) = &r { if !p.is_empty() { self.exe = Some(PathBuf::from(p)) } }
                 self.stage = Stage::Done(r);
             }
+            let t = tr::t();
             egui::CentralPanel::default()
                 .frame(egui::Frame::default().fill(BG).inner_margin(Margin::same(28)))
                 .show(ctx, |ui| {
@@ -354,7 +367,7 @@ foreach ($f in @('Programs','Desktop')) {
                         ui.add_space(8.0);
                         ui.vertical(|ui| {
                             ui.label(RichText::new(APP).size(24.0).strong().color(TEXT));
-                            ui.label(RichText::new(format!("Attack Shark R1 ayar uygulaması · sürüm {VERSION}")).size(12.5).color(MUTED));
+                            ui.label(RichText::new(d(&t.tagline.replace("{}", VERSION))).size(12.5).color(MUTED));
                         });
                     });
                     ui.add_space(22.0);
@@ -364,31 +377,31 @@ foreach ($f in @('Programs','Desktop')) {
                             ui.set_width(ui.available_width());
                             match (&self.stage, self.uninstall_mode) {
                                 (Stage::Ready, false) => {
-                                    ui.label(RichText::new(if self.installed { "Güncelleme" } else { "Kurulum" }).size(16.0).strong().color(TEXT));
-                                    ui.label(RichText::new("Yönetici izni gerekmez. Kurulacağı yer:").size(12.5).color(MUTED));
+                                    ui.label(RichText::new(d(if self.installed { t.h_update } else { t.h_install })).size(16.0).strong().color(TEXT));
+                                    ui.label(RichText::new(d(t.no_admin)).size(12.5).color(MUTED));
                                     ui.label(RichText::new(install_dir().display().to_string()).size(12.0).monospace().color(ACCENT));
                                     ui.add_space(10.0);
-                                    ui.checkbox(&mut self.desktop, RichText::new("Masaüstüne kısayol ekle").color(TEXT));
-                                    ui.checkbox(&mut self.launch, RichText::new("Kurulumdan sonra uygulamayı aç").color(TEXT));
-                                    ui.label(RichText::new("Başlat menüsüne kısayol ve Windows'un \"Uygulamalar\" listesine kaldırma kaydı eklenir.").size(11.5).color(MUTED));
+                                    ui.checkbox(&mut self.desktop, RichText::new(d(t.desktop)).color(TEXT));
+                                    ui.checkbox(&mut self.launch, RichText::new(d(t.launch)).color(TEXT));
+                                    ui.label(RichText::new(d(t.start_note)).size(11.5).color(MUTED));
                                 }
                                 (Stage::Ready, true) => {
-                                    ui.label(RichText::new("Kaldırma").size(16.0).strong().color(TEXT));
-                                    ui.label(RichText::new("Uygulama, kısayollar ve kaldırma kaydı silinecek. Farenin içindeki ayarlar değişmez.").size(12.5).color(MUTED));
+                                    ui.label(RichText::new(d(t.h_remove)).size(16.0).strong().color(TEXT));
+                                    ui.label(RichText::new(d(t.remove_note)).size(12.5).color(MUTED));
                                     ui.label(RichText::new(install_dir().display().to_string()).size(12.0).monospace().color(MUTED));
                                 }
                                 (Stage::Working, un) => {
                                     ui.horizontal(|ui| {
                                         ui.add(egui::Spinner::new().size(20.0).color(ACCENT));
-                                        ui.label(RichText::new(if un { "Kaldırılıyor…" } else { "Kuruluyor…" }).size(15.0).color(TEXT));
+                                        ui.label(RichText::new(d(if un { t.removing } else { t.installing })).size(15.0).color(TEXT));
                                     });
                                 }
                                 (Stage::Done(Ok(_)), un) => {
-                                    ui.label(RichText::new(if un { "✔  Kaldırıldı" } else { "✔  Kurulum tamamlandı" }).size(17.0).strong().color(OK));
-                                    ui.label(RichText::new(if un { "R1 Control bilgisayardan silindi." } else { "R1 Control'ü Başlat menüsünden açabilirsiniz." }).size(12.5).color(MUTED));
+                                    ui.label(RichText::new(d(if un { t.ok_remove } else { t.ok_install })).size(17.0).strong().color(OK));
+                                    ui.label(RichText::new(d(if un { t.sub_remove } else { t.sub_install })).size(12.5).color(MUTED));
                                 }
                                 (Stage::Done(Err(e)), _) => {
-                                    ui.label(RichText::new("✖  Olmadı").size(17.0).strong().color(BAD));
+                                    ui.label(RichText::new(d(t.failed)).size(17.0).strong().color(BAD));
                                     ui.label(RichText::new(e).size(12.5).color(TEXT));
                                 }
                             }
@@ -398,14 +411,14 @@ foreach ($f in @('Programs','Desktop')) {
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                 match (&self.stage, self.uninstall_mode) {
                                     (Stage::Ready, un) => {
-                                        let label = if un { "Kaldır" } else if self.installed { "Güncelle" } else { "Kur" };
-                                        if ui.add(primary(label, un)).clicked() { self.start(ctx) }
-                                        if ui.add(secondary("Vazgeç")).clicked() { ctx.send_viewport_cmd(egui::ViewportCommand::Close) }
+                                        let label = d(if un { t.b_remove } else if self.installed { t.b_update } else { t.b_install });
+                                        if ui.add(primary(&label, un)).clicked() { self.start(ctx) }
+                                        if ui.add(secondary(&d(t.b_cancel))).clicked() { ctx.send_viewport_cmd(egui::ViewportCommand::Close) }
                                     }
                                     (Stage::Working, _) => {}
                                     (Stage::Done(r), un) => {
                                         let ok = r.is_ok();
-                                        if ui.add(primary(if ok && !un && self.launch { "Aç" } else { "Kapat" }, false)).clicked() {
+                                        if ui.add(primary(&d(if ok && !un && self.launch { t.b_open } else { t.b_close }), false)).clicked() {
                                             if ok && !un && self.launch {
                                                 if let Some(exe) = &self.exe {
                                                     let _ = Command::new(exe).current_dir(exe.parent().unwrap()).spawn();
@@ -413,7 +426,7 @@ foreach ($f in @('Programs','Desktop')) {
                                             }
                                             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                                         }
-                                        if !ok && ui.add(secondary("Tekrar dene")).clicked() { self.stage = Stage::Ready }
+                                        if !ok && ui.add(secondary(&d(t.b_retry))).clicked() { self.stage = Stage::Ready }
                                     }
                                 }
                             });
@@ -425,6 +438,14 @@ foreach ($f in @('Programs','Desktop')) {
         fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
             if self.uninstall_mode && matches!(self.stage, Stage::Done(Ok(_))) { schedule_self_delete() }
         }
+    }
+
+    fn d(s: &str) -> String { lang::d(s) }
+
+    /// Language chosen in the app (%APPDATA%\r1ctl\ayarlar.txt, key "dil").
+    fn saved_lang() -> Option<String> {
+        let p = PathBuf::from(std::env::var_os("APPDATA")?).join("r1ctl").join("ayarlar.txt");
+        std::fs::read_to_string(p).ok()?.lines().find_map(|l| l.strip_prefix("dil=").map(|v| v.trim().to_string()))
     }
 
     fn primary(text: &str, danger: bool) -> egui::Button<'static> {

@@ -1,6 +1,6 @@
 [package]
 name = "r1ctl"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "Open-source configurator for the Attack Shark R1 wireless mouse (Windows + Linux)"
 license = "MIT"

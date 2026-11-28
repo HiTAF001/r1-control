@@ -4,6 +4,8 @@ mod assets;
 mod cli;
 mod device;
 mod gui;
+mod i18n;
+mod lang;
 #[allow(dead_code)]
 mod hid;
 #[allow(dead_code)]

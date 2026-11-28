@@ -1,6 +1,8 @@
 //! Modern dark interface (egui). Sidebar + cards, changes are applied to the mouse instantly.
 
 use crate::assets::{self, Badge, MouseColor, Rgba};
+use crate::i18n::{self, f};
+use crate::lang;
 use crate::protocol::*;
 use crate::worker::{self, Cmd, Event, Snapshot};
 use eframe::egui::{self, Color32, CornerRadius, FontId, Margin, RichText, Sense, Stroke, Vec2};
@@ -46,6 +48,10 @@ pub struct App {
     keep_awake: bool,
     unlock_left: bool,
     toasts: Vec<Toast>,
+    /// every CJK font loaded (needed once the language list is shown)
+    fonts_all: bool,
+    /// language follows the operating system
+    lang_auto: bool,
 }
 
 pub fn run() -> eframe::Result {
@@ -72,6 +78,13 @@ pub fn run() -> eframe::Result {
 impl App {
     fn new(cc: &eframe::CreationContext) -> Self {
         style(&cc.egui_ctx);
+        // language: R1CTL_LANG (screenshots) > saved choice > system language; English if no font
+        let pref = std::env::var("R1CTL_LANG").ok().or_else(|| assets::load_setting("dil"));
+        let chosen = pref.as_deref().and_then(lang::index_of);
+        let lang_auto = chosen.is_none();
+        let li = usable(chosen.unwrap_or_else(lang::detect));
+        lang::set_current(li);
+        lang::install_fonts(&cc.egui_ctx, li, false);
         let (ctx_tx, worker_rx) = channel();
         let (worker_tx, ctx_rx) = channel();
         worker::spawn(cc.egui_ctx.clone(), worker_rx, worker_tx);
@@ -102,6 +115,8 @@ impl App {
             keep_awake: false,
             unlock_left: false,
             toasts: Vec::new(),
+            fonts_all: false,
+            lang_auto,
         }
     }
 
@@ -148,14 +163,14 @@ impl App {
                 if sel { p.circle_stroke(rect.center(), 12.5, Stroke::new(2.0_f32, ACCENT)); }
                 p.circle_filled(rect.center(), 9.0, Color32::from_rgb(r, g, b));
                 p.circle_stroke(rect.center(), 9.0, Stroke::new(1.0_f32, LINE));
-                let resp = resp.on_hover_text(c.name());
+                let resp = resp.on_hover_text(d(color_name(c)));
                 if resp.hovered() { ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand) }
                 if resp.clicked() && !sel {
                     self.mouse_color = c;
                     assets::save_setting("renk", c.key());
                 }
             }
-            ui.label(RichText::new(self.mouse_color.name()).size(12.5).color(MUTED));
+            ui.label(RichText::new(d(color_name(self.mouse_color))).size(12.5).color(MUTED));
         });
     }
 
@@ -183,10 +198,10 @@ impl App {
                     self.sync_edits();
                 }
                 Event::Battery(b) => self.battery = Some(b),
-                Event::Written(l) => self.toast(format!("{l} uygulandı"), true),
-                Event::Error(e) => self.toast(e, false),
+                Event::Written(l) => self.toast(f(i18n::t().applied, &[&l]), true),
+                Event::Error(e) => self.toast(i18n::err(&e), false),
                 Event::Disconnected(e) => {
-                    if self.snap.is_some() { self.toast("Fare bağlantısı koptu", false) }
+                    if self.snap.is_some() { self.toast(i18n::t().lost, false) }
                     self.snap = None;
                     self.battery = None;
                     self.conn = Conn::Offline(e);
@@ -218,11 +233,11 @@ impl eframe::App for App {
                             Page::Performance => self.page_performance(ui),
                             Page::Buttons => self.page_buttons(ui),
                             Page::Power => self.page_power(ui),
-                            Page::About => page_about(ui),
+                            Page::About => self.page_about(ui),
                         },
-                        _ if self.page == Page::About => page_about(ui),
-                        (Conn::Offline(e), _) => empty_state(ui, "Fare bulunamadı", &format!("{e}\nAlıcıyı takın ve fareyi açın; otomatik bağlanılacak.")),
-                        _ => empty_state(ui, "Fare aranıyor…", "2.4 GHz alıcı ile bağlantı kuruluyor."),
+                        _ if self.page == Page::About => self.page_about(ui),
+                        (Conn::Offline(e), _) => empty_state(ui, i18n::t().nf_title, &format!("{}\n{}", i18n::err(e), i18n::t().nf_hint)),
+                        _ => empty_state(ui, i18n::t().srch_title, i18n::t().srch_sub),
                     }
                 });
             });
@@ -235,6 +250,7 @@ impl eframe::App for App {
 
 impl App {
     fn sidebar(&mut self, ui: &mut egui::Ui) {
+        let l = i18n::t();
         if let Some(logo) = &self.logo {
             let s = logo.size_vec2();
             let w = ui.available_width().min(s.x);
@@ -260,27 +276,27 @@ impl App {
         }
         ui.add_space(26.0);
         for (p, icon, name) in [
-            (Page::Performance, "◎", "Performans"),
-            (Page::Buttons, "▣", "Tuşlar"),
-            (Page::Power, "⚡", "Güç"),
-            (Page::About, "ℹ", "Hakkında"),
+            (Page::Performance, "◎", l.nav_perf),
+            (Page::Buttons, "▣", l.nav_buttons),
+            (Page::Power, "⚡", l.nav_power),
+            (Page::About, "ℹ", l.nav_about),
         ] {
             if nav_item(ui, icon, name, self.page == p).clicked() { self.page = p }
             ui.add_space(4.0);
         }
         ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
             let (dot, txt) = match &self.conn {
-                Conn::Online => (OK, "Bağlı · 2.4 GHz"),
-                Conn::Searching => (WARN, "Aranıyor…"),
-                Conn::Offline(_) => (BAD, "Bağlı değil"),
+                Conn::Online => (OK, l.conn_online),
+                Conn::Searching => (WARN, l.conn_searching),
+                Conn::Offline(_) => (BAD, l.conn_offline),
             };
             ui.horizontal(|ui| {
                 let (r, p) = ui.allocate_painter(Vec2::splat(10.0), Sense::hover());
                 p.circle_filled(r.rect.center(), 4.0, dot);
-                ui.label(RichText::new(txt).size(12.5).color(MUTED));
+                ui.label(RichText::new(d(txt)).size(12.5).color(MUTED));
             });
             ui.add_space(6.0);
-            if matches!(self.conn, Conn::Online) && ui.add(ghost_button("⟳  Yeniden oku")).clicked() {
+            if matches!(self.conn, Conn::Online) && ui.add(ghost_button(&d(l.reload))).clicked() {
                 let _ = self.tx.send(Cmd::Reload);
             }
         });
@@ -288,15 +304,16 @@ impl App {
 
     fn header(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
+            let l = i18n::t();
             let (title, sub) = match self.page {
-                Page::Performance => ("Performans", "DPI kademeleri, polling rate ve sensör ayarları"),
-                Page::Buttons => ("Tuşlar", "Fare tuşlarına işlev atayın"),
-                Page::Power => ("Güç", "Uyku, tepki süresi ve pil"),
-                Page::About => ("Hakkında", "Açık kaynak · MIT lisansı"),
+                Page::Performance => (l.nav_perf, l.sub_perf),
+                Page::Buttons => (l.nav_buttons, l.sub_buttons),
+                Page::Power => (l.nav_power, l.sub_power),
+                Page::About => (l.nav_about, l.sub_about),
             };
             ui.vertical(|ui| {
-                ui.label(RichText::new(title).size(26.0).strong().color(TEXT));
-                ui.label(RichText::new(sub).size(13.0).color(MUTED));
+                ui.label(RichText::new(d(title)).size(26.0).strong().color(TEXT));
+                ui.label(RichText::new(d(sub)).size(13.0).color(MUTED));
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 battery_widget(ui, self.battery);
@@ -305,23 +322,24 @@ impl App {
     }
 
     fn page_performance(&mut self, ui: &mut egui::Ui) {
+        let l = i18n::t();
         let Some(snap) = self.snap.clone() else { return };
         let mut dpi = snap.dpi.clone();
         let n = dpi.stage_count().max(1);
 
         card(ui, |ui| {
             ui.horizontal(|ui| {
-                section_title(ui, "DPI kademeleri", "Sayıya tıklayıp yeni değeri yazın, Enter ile uygulayın");
+                section_title(ui, l.dpi_title, l.dpi_sub);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let mut count = n as i32;
                     if ui.add_enabled(count < STAGES as i32, small_button("+")).clicked() { count += 1 }
-                    ui.label(RichText::new(format!("{count} kademe")).color(TEXT));
+                    ui.label(RichText::new(d(&f(l.stages_n, &[&count]))).color(TEXT));
                     if ui.add_enabled(count > 1, small_button("−")).clicked() { count -= 1 }
                     if count as usize != n {
                         let mut d = dpi.clone();
                         d.set_stage_count(count as usize);
                         for i in n..count as usize { d.set_dpi(i, self.dpi_edit[i].max(400)) }
-                        self.send(d.encode(), "Kademe sayısı");
+                        self.send(d.encode(), l.stage_count);
                         if let Some(s) = &mut self.snap { s.dpi = d.clone() }
                         self.sync_edits();
                     }
@@ -358,10 +376,10 @@ impl App {
                                     let head = ui.horizontal(|ui| {
                                         let (rr, p) = ui.allocate_painter(Vec2::splat(12.0), Sense::hover());
                                         p.circle_filled(rr.rect.center(), 5.0, col);
-                                        ui.label(RichText::new(format!("Kademe {}", i + 1)).size(12.0).color(MUTED));
+                                        ui.label(RichText::new(d(&f(l.stage_n, &[&(i + 1)]))).size(12.0).color(MUTED));
                                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                             if active {
-                                                ui.label(RichText::new("● AKTİF").size(10.5).strong().color(ACCENT));
+                                                ui.label(RichText::new(d(l.active_badge)).size(10.5).strong().color(ACCENT));
                                             }
                                         });
                                     }).response.rect;
@@ -394,7 +412,7 @@ impl App {
                                             if ui.add(small_button(lbl)).clicked() { step = Some(delta) }
                                         }
                                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                            if !active && ui.add(small_button("Aktif yap")).clicked() { make_active = true }
+                                            if !active && ui.add(small_button(&d(l.make_active))).clicked() { make_active = true }
                                         });
                                     });
                                     head
@@ -406,13 +424,13 @@ impl App {
                             dpi.set_dpi(i, self.dpi_edit[i]);
                             self.dpi_edit[i] = dpi.dpi(i);
                             self.dpi_text[i] = self.dpi_edit[i].to_string();
-                            self.send(dpi.encode(), &format!("Kademe {} → {} DPI", i + 1, dpi.dpi(i)));
+                            self.send(dpi.encode(), &f(l.stage_set, &[&(i + 1), &dpi.dpi(i)]));
                         }
                         let click = ui.interact(select_rect, ui.id().with(("stage", i)), Sense::click());
                         if click.hovered() && !active { ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand) }
                         if (click.clicked() || make_active) && !active {
                             dpi.active = (i + 1) as u8;
-                            self.send(dpi.encode(), &format!("Aktif kademe {}", i + 1));
+                            self.send(dpi.encode(), &f(l.active_stage, &[&(i + 1)]));
                         }
                     }
                 });
@@ -423,32 +441,32 @@ impl App {
 
         ui.columns(2, |cols| {
             card(&mut cols[0], |ui| {
-                section_title(ui, "Polling rate", "Farenin bilgisayara rapor sıklığı");
+                section_title(ui, l.polling_title, l.polling_sub);
                 ui.add_space(12.0);
                 ui.horizontal(|ui| {
                     for r in PollingRate::ALL {
                         let sel = snap.polling == Some(r);
                         if ui.add(pill(&format!("{} Hz", r.hz()), sel)).clicked() && !sel {
-                            self.send(r.encode(), &format!("Polling {} Hz", r.hz()));
+                            self.send(r.encode(), &format!("{} {} Hz", l.polling_title, r.hz()));
                             if let Some(s) = &mut self.snap { s.polling = Some(r) }
                         }
                     }
                 });
                 if snap.polling.is_none() {
-                    ui.label(RichText::new("Mevcut değer okunamadı").size(11.5).color(MUTED));
+                    ui.label(RichText::new(d(l.polling_unknown)).size(11.5).color(MUTED));
                 }
             });
             card(&mut cols[1], |ui| {
-                section_title(ui, "Sensör", "Hareket düzeltmeleri");
+                section_title(ui, l.sensor_title, l.sensor_sub);
                 ui.add_space(8.0);
                 let mut ripple = dpi.ripple;
-                if toggle_row(ui, "Ripple control", "Yüksek DPI'da titremeyi azaltır", &mut ripple) {
+                if toggle_row(ui, "Ripple control", l.ripple_sub, &mut ripple) {
                     dpi.ripple = ripple;
                     self.send(dpi.encode(), "Ripple control");
                 }
                 ui.add_space(6.0);
                 let mut snapv = dpi.angle_snap;
-                if toggle_row(ui, "Angle snap", "Düz çizgileri düzeltir", &mut snapv) {
+                if toggle_row(ui, "Angle snap", l.angle_sub, &mut snapv) {
                     dpi.angle_snap = snapv;
                     self.send(dpi.encode(), "Angle snap");
                 }
@@ -461,6 +479,7 @@ impl App {
     }
 
     fn page_buttons(&mut self, ui: &mut egui::Ui) {
+        let l = i18n::t();
         let Some(snap) = self.snap.clone() else { return };
         let mut keys = snap.keys.clone();
         let has_photo = self.mouse_src.is_some();
@@ -473,7 +492,7 @@ impl App {
                     ui.vertical_centered(|ui| {
                         self.mouse_photo(ui, 380.0, true);
                         ui.add_space(12.0);
-                        ui.label(RichText::new("Fare rengi").size(12.0).color(MUTED));
+                        ui.label(RichText::new(d(l.mouse_color)).size(12.0).color(MUTED));
                         self.color_picker(ui);
                     });
                 });
@@ -481,24 +500,24 @@ impl App {
         }
         ui.vertical(|ui| {
         card(ui, |ui| {
-            section_title(ui, "Tuş atamaları", "Numaralar fotoğraftaki tuşlarla aynı · değişiklik seçildiği anda fareye yazılır");
+            section_title(ui, l.keys_title, l.keys_sub);
             ui.add_space(12.0);
-            for (slot, name) in BUTTON_SLOTS {
+            for (n, (slot, _)) in BUTTON_SLOTS.into_iter().enumerate() {
                 let cur = keys.slots[slot][0];
                 let locked = slot == 0 && !self.unlock_left;
                 egui::Frame::default().fill(BG).corner_radius(CornerRadius::same(10)).inner_margin(Margin::symmetric(14, 10))
                     .stroke(Stroke::new(1.0_f32, LINE))
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new(name).size(14.5).color(TEXT));
+                            ui.label(RichText::new(slot_name(n)).size(14.5).color(TEXT));
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                 ui.add_enabled_ui(!locked, |ui| {
                                     egui::ComboBox::from_id_salt(("key", slot))
                                         .width(200.0)
-                                        .selected_text(action_name(cur))
+                                        .selected_text(act_name(cur))
                                         .show_ui(ui, |ui| {
                                             for a in ACTIONS {
-                                                if ui.selectable_label(a.code == cur, a.name).clicked() && a.code != cur {
+                                                if ui.selectable_label(a.code == cur, act_name(a.code)).clicked() && a.code != cur {
                                                     keys.slots[slot][0] = a.code;
                                                 }
                                             }
@@ -520,21 +539,22 @@ impl App {
                 .inner_margin(Margin::symmetric(14, 10))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    ui.label(RichText::new("⚠  DİKKAT: Sol tık").size(14.0).strong().color(BAD));
-                    ui.label(RichText::new("Sol tuşa başka bir işlev atarsanız fareyle tıklayamaz hale gelebilirsiniz. Geri almak için klavyeyle bu sayfaya dönmeniz gerekir.").size(12.5).color(Color32::from_rgb(0xff, 0xb3, 0xbb)));
+                    ui.label(RichText::new(d(l.lw_title)).size(14.0).strong().color(BAD));
+                    ui.label(RichText::new(d(l.lw_body)).size(12.5).color(Color32::from_rgb(0xff, 0xb3, 0xbb)));
                     ui.add_space(4.0);
-                    ui.checkbox(&mut self.unlock_left, RichText::new("Riskini anlıyorum, sol tık atamasının kilidini aç").size(12.5).strong().color(BAD));
+                    ui.checkbox(&mut self.unlock_left, RichText::new(d(l.lw_check)).size(12.5).strong().color(BAD));
                 });
         });
         });
         });
         if keys != snap.keys {
-            self.send(keys.encode(), "Tuş ataması");
+            self.send(keys.encode(), l.key_assign);
             if let Some(s) = &mut self.snap { s.keys = keys }
         }
     }
 
     fn page_power(&mut self, ui: &mut egui::Ui) {
+        let l = i18n::t();
         let Some(snap) = self.snap.clone() else { return };
         let mut power = snap.power.clone();
 
@@ -545,17 +565,17 @@ impl App {
                     ui.add_space(18.0);
                 }
                 ui.vertical(|ui| {
-                    section_title(ui, "Pil", "Fareden gelen durum paketlerinden okunur");
+                    section_title(ui, l.bat_title, l.bat_sub);
                     ui.add_space(10.0);
                     match self.battery {
                         Some(b) => {
                             let pct = battery_percent(b);
-                            ui.label(RichText::new(format!("%{pct}")).size(40.0).strong().color(battery_color(pct)));
+                            ui.label(RichText::new(pct_text(pct)).size(40.0).strong().color(battery_color(pct)));
                             big_bar(ui, pct as f32 / 100.0, battery_color(pct));
                             ui.add_space(4.0);
-                            ui.label(RichText::new(format!("Fare seviyeyi 10'luk adımlarla bildiriyor (ham değer {b}/10)")).size(11.5).color(MUTED));
+                            ui.label(RichText::new(d(&f(l.bat_note, &[&b]))).size(11.5).color(MUTED));
                         }
-                        None => { ui.label(RichText::new("Bekleniyor…").color(MUTED)); }
+                        None => { ui.label(RichText::new(d(l.waiting)).color(MUTED)); }
                     }
                 });
             });
@@ -563,10 +583,10 @@ impl App {
         ui.add_space(16.0);
 
         card(ui, |ui| {
-            section_title(ui, "Uyku", "Fare bu süre hareketsiz kalınca uyur, hareketle uyanır");
+            section_title(ui, l.sl_title, l.sl_sub);
             ui.add_space(10.0);
             let mut no_sleep = self.keep_awake;
-            if toggle_row(ui, "Uyku modunu kapat", "Uyku süresini en uzun değere (127,5 dk) çeker ve uygulama açıkken fareyi düzenli aralıkla uyandırır", &mut no_sleep) {
+            if toggle_row(ui, l.sl_off, l.sl_off_sub, &mut no_sleep) {
                 self.keep_awake = no_sleep;
                 let _ = self.tx.send(Cmd::KeepAwake(no_sleep));
                 if no_sleep {
@@ -575,14 +595,14 @@ impl App {
                     power.set_sleep_halfmin(60);
                 }
                 self.sleep_edit = power.sleep_halfmin() as f32 / 2.0;
-                self.send(power.encode(), if no_sleep { "Uyku kapalı" } else { "Uyku açık (30 dk)" });
+                self.send(power.encode(), if no_sleep { l.sl_off_toast } else { l.sl_on_toast });
             }
             ui.add_space(12.0);
             ui.add_enabled_ui(!self.keep_awake, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("Uyku süresi").color(TEXT));
+                    ui.label(RichText::new(d(l.sl_time)).color(TEXT));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(RichText::new(fmt_min(self.sleep_edit)).strong().color(ACCENT));
+                        ui.label(RichText::new(d(&fmt_min(self.sleep_edit))).strong().color(ACCENT));
                     });
                 });
                 ui.spacing_mut().slider_width = ui.available_width();
@@ -590,17 +610,17 @@ impl App {
                     .step_by(0.5).show_value(false));
                 if s.drag_stopped() || (s.changed() && !s.dragged()) {
                     power.set_sleep_halfmin((self.sleep_edit * 2.0).round() as u8);
-                    self.send(power.encode(), &format!("Uyku süresi {}", fmt_min(self.sleep_edit)));
+                    self.send(power.encode(), &f(l.sl_set, &[&fmt_min(self.sleep_edit)]));
                 }
             });
         });
         ui.add_space(16.0);
 
         card(ui, |ui| {
-            section_title(ui, "Tuş tepki süresi", "Debounce · düşük değer daha hızlı, yüksek değer çift tıklamayı önler");
+            section_title(ui, l.db_title, l.db_sub);
             ui.add_space(10.0);
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Süre").color(TEXT));
+                ui.label(RichText::new(d(l.db_label)).color(TEXT));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.label(RichText::new(format!("{} ms", self.debounce_edit)).strong().color(ACCENT));
                 });
@@ -609,13 +629,65 @@ impl App {
             let s = ui.add(egui::Slider::new(&mut self.debounce_edit, DEBOUNCE_MS_MIN..=DEBOUNCE_MS_MAX).step_by(2.0).show_value(false));
             if s.drag_stopped() || (s.changed() && !s.dragged()) {
                 power.set_debounce_ms(self.debounce_edit);
-                self.send(power.encode(), &format!("Tepki süresi {} ms", power.debounce_ms()));
+                self.send(power.encode(), &f(l.db_set, &[&power.debounce_ms()]));
             }
         });
 
         if let Some(s) = &mut self.snap {
             if s.power != power { s.power = power }
         }
+    }
+
+    fn page_about(&mut self, ui: &mut egui::Ui) {
+        let l = i18n::t();
+        if !self.fonts_all {
+            // the language list shows every script
+            lang::install_fonts(ui.ctx(), lang::current(), true);
+            self.fonts_all = true;
+        }
+        let mut choice: Option<Option<usize>> = None;
+        card(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(d(l.language)).size(16.5).strong().color(TEXT));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let native = |i: usize| lang::d(lang::LANGS[i].1);
+                    let shown = if self.lang_auto { format!("{} · {}", d(l.lang_auto), native(lang::current())) } else { native(lang::current()) };
+                    egui::ComboBox::from_id_salt("lang").width(260.0).height(640.0).selected_text(shown).show_ui(ui, |ui| {
+                        if ui.selectable_label(self.lang_auto, d(l.lang_auto)).clicked() { choice = Some(None) }
+                        ui.separator();
+                        for i in 0..lang::LANGS.len() {
+                            let ok = lang::font_available(i);
+                            let txt = if ok { native(i) } else { format!("{} ({})", native(i), d(l.lang_nofont)) };
+                            let sel = !self.lang_auto && i == lang::current();
+                            if ui.add_enabled(ok, egui::SelectableLabel::new(sel, txt)).clicked() { choice = Some(Some(i)) }
+                        }
+                    });
+                });
+            });
+        });
+        if let Some(c) = choice {
+            let i = usable(c.unwrap_or_else(lang::detect));
+            assets::save_setting("dil", c.map_or("auto", |i| lang::LANGS[i].0));
+            self.lang_auto = c.is_none();
+            lang::set_current(i);
+            lang::install_fonts(ui.ctx(), i, true);
+        }
+        ui.add_space(16.0);
+        card(ui, |ui| {
+            section_title(ui, "R1 Control", &f(l.version, &[&env!("CARGO_PKG_VERSION")]));
+            ui.add_space(10.0);
+            ui.label(d(l.ab_desc));
+            ui.add_space(6.0);
+            ui.label(RichText::new(d(l.ab_proto)).size(12.5).color(MUTED));
+            ui.add_space(6.0);
+            ui.label(RichText::new(d(l.ab_notes)).size(12.5).color(MUTED));
+            ui.add_space(6.0);
+            let art = match assets::find(assets::MOUSE) {
+                Some(p) => format!("{}\n{}", d(l.ab_art_found), p.parent().and_then(|p| p.parent()).unwrap_or(&p).display()),
+                None => d(l.ab_art_missing),
+            };
+            ui.label(RichText::new(art).size(12.0).color(MUTED));
+        });
     }
 
     fn draw_toasts(&mut self, ctx: &egui::Context) {
@@ -631,7 +703,7 @@ impl App {
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
                                 ui.label(RichText::new(if t.ok { "✔" } else { "✖" }).color(if t.ok { OK } else { BAD }));
-                                ui.label(RichText::new(&t.text).color(TEXT));
+                                ui.label(RichText::new(d(&t.text)).color(TEXT));
                             });
                         });
                     ui.add_space(6.0);
@@ -687,8 +759,8 @@ fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
 
 fn section_title(ui: &mut egui::Ui, title: &str, sub: &str) {
     ui.vertical(|ui| {
-        ui.label(RichText::new(title).size(16.5).strong().color(TEXT));
-        ui.label(RichText::new(sub).size(12.0).color(MUTED));
+        ui.label(RichText::new(d(title)).size(16.5).strong().color(TEXT));
+        ui.label(RichText::new(d(sub)).size(12.0).color(MUTED));
     });
 }
 
@@ -704,8 +776,8 @@ fn nav_item(ui: &mut egui::Ui, icon: &str, name: &str, selected: bool) -> egui::
         p.rect_filled(bar, CornerRadius::same(2), ACCENT);
     }
     let col = if selected { TEXT } else { MUTED };
-    p.text(rect.min + Vec2::new(18.0, 20.0), egui::Align2::LEFT_CENTER, icon, FontId::proportional(16.0), if selected { ACCENT } else { MUTED });
-    p.text(rect.min + Vec2::new(46.0, 20.0), egui::Align2::LEFT_CENTER, name, FontId::proportional(14.5), col);
+    p.text(rect.min + Vec2::new(18.0, 20.0), egui::Align2::LEFT_CENTER, icon, FontId::new(16.0, egui::FontFamily::Name(lang::ICONS.into())), if selected { ACCENT } else { MUTED });
+    p.text(rect.min + Vec2::new(46.0, 20.0), egui::Align2::LEFT_CENTER, d(name), FontId::proportional(14.5), col);
     if hovered { ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand) }
     resp
 }
@@ -733,8 +805,8 @@ fn toggle_row(ui: &mut egui::Ui, title: &str, sub: &str, on: &mut bool) -> bool 
     let mut changed = false;
     ui.horizontal(|ui| {
         ui.vertical(|ui| {
-            ui.label(RichText::new(title).size(14.0).color(TEXT));
-            ui.label(RichText::new(sub).size(11.5).color(MUTED));
+            ui.label(RichText::new(d(title)).size(14.0).color(TEXT));
+            ui.label(RichText::new(d(sub)).size(11.5).color(MUTED));
         });
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let (rect, resp) = ui.allocate_exact_size(Vec2::new(44.0, 24.0), Sense::click());
@@ -778,7 +850,7 @@ fn battery_widget(ui: &mut egui::Ui, level: Option<u8>) {
                         let fill_w = (body.width() - 5.0) * pct as f32 / 100.0;
                         let fill = egui::Rect::from_min_size(body.min + Vec2::new(2.5, 2.5), Vec2::new(fill_w, body.height() - 5.0));
                         p.rect_filled(fill, CornerRadius::same(2), battery_color(pct));
-                        ui.label(RichText::new(format!("%{pct}")).size(15.0).strong().color(TEXT));
+                        ui.label(RichText::new(pct_text(pct)).size(15.0).strong().color(TEXT));
                     }
                     None => { ui.label(RichText::new("—").size(15.0).color(MUTED)); }
                 }
@@ -796,8 +868,41 @@ fn big_bar(ui: &mut egui::Ui, frac: f32, col: Color32) {
 }
 
 fn fmt_min(m: f32) -> String {
-    if m >= 60.0 { format!("{} sa {} dk", (m / 60.0) as u32, ((m % 60.0) * 10.0).round() / 10.0) }
-    else if m.fract() == 0.0 { format!("{} dk", m as u32) } else { format!("{m:.1} dk") }
+    let l = i18n::t();
+    if m >= 60.0 { format!("{} {} {} {}", (m / 60.0) as u32, l.u_h, ((m % 60.0) * 10.0).round() / 10.0, l.u_min) }
+    else if m.fract() == 0.0 { format!("{} {}", m as u32, l.u_min) } else { format!("{m:.1} {}", l.u_min) }
+}
+
+/// Display form of a translated string (Arabic shaping; identity otherwise).
+fn d(s: &str) -> String { lang::d(s) }
+
+/// Languages whose script has no font on this machine fall back to English.
+fn usable(i: usize) -> usize { if lang::font_available(i) { i } else { lang::EN } }
+
+fn pct_text(pct: u8) -> String {
+    if lang::LANGS[lang::current()].0 == "tr" { format!("%{pct}") } else { format!("{pct}%") }
+}
+
+fn color_name(c: MouseColor) -> &'static str {
+    let l = i18n::t();
+    match c { MouseColor::Black => l.c_black, MouseColor::Red => l.c_red, MouseColor::White => l.c_white }
+}
+
+fn act_name(code: u8) -> String {
+    let l = i18n::t();
+    let s = match code {
+        0x02 => l.a_left, 0x03 => l.a_right, 0x04 => l.a_middle, 0x05 => l.a_back, 0x06 => l.a_forward,
+        0x0d => l.a_dpi_cycle, 0x0e => l.a_dpi_up, 0x0f => l.a_dpi_down, 0x1b => l.a_vol_up, 0x01 => l.a_off,
+        _ => return format!("0x{code:02x}"),
+    };
+    d(s)
+}
+
+/// Name of the n-th entry of BUTTON_SLOTS ("1 · Left" ...), numbered like the photo badges.
+fn slot_name(n: usize) -> String {
+    let l = i18n::t();
+    let name = [l.b_left, l.b_right, l.b_middle, l.b_fwd, l.b_back, l.b_dpi][n];
+    format!("{} · {}", n + 1, d(name))
 }
 
 fn empty_state(ui: &mut egui::Ui, title: &str, sub: &str) {
@@ -805,26 +910,8 @@ fn empty_state(ui: &mut egui::Ui, title: &str, sub: &str) {
     ui.vertical_centered(|ui| {
         ui.add(egui::Spinner::new().size(28.0).color(ACCENT));
         ui.add_space(14.0);
-        ui.label(RichText::new(title).size(20.0).strong().color(TEXT));
-        ui.label(RichText::new(sub).size(13.0).color(MUTED));
-    });
-}
-
-fn page_about(ui: &mut egui::Ui) {
-    card(ui, |ui| {
-        section_title(ui, "R1 Control", concat!("Sürüm ", env!("CARGO_PKG_VERSION")));
-        ui.add_space(10.0);
-        ui.label("Attack Shark R1 kablosuz fare için açık kaynak, bağımsız yapılandırma aracı. Windows ve Linux'ta çalışır.");
-        ui.add_space(6.0);
-        ui.label(RichText::new("Protokol, üreticinin yazılımının gönderdiği paketler incelenerek çıkarıldı. Bu proje Attack Shark ile bağlantılı değildir.").size(12.5).color(MUTED));
-        ui.add_space(6.0);
-        ui.label(RichText::new("Notlar: pil yüzdesi farenin bildirdiği 10'luk seviyeden hesaplanır; derin uyku ayarı korunur ve değiştirilmez.").size(12.5).color(MUTED));
-        ui.add_space(6.0);
-        let art = match assets::find(assets::MOUSE) {
-            Some(p) => format!("Logo ve fare fotoğrafı Attack Shark'a aittir; bu projeyle dağıtılmaz, bilgisayardaki şu kopyadan okunur:\n{}", p.parent().and_then(|p| p.parent()).unwrap_or(&p).display()),
-            None => "Logo ve fare fotoğrafı bulunamadı. Resmi Attack Shark yazılımı kuruluysa otomatik bulunur; değilse:  r1ctl import-assets <klasör>".into(),
-        };
-        ui.label(RichText::new(art).size(12.0).color(MUTED));
+        ui.label(RichText::new(d(title)).size(20.0).strong().color(TEXT));
+        ui.label(RichText::new(d(sub)).size(13.0).color(MUTED));
     });
 }
 
